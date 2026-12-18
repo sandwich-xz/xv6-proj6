@@ -461,6 +461,52 @@ kwait(uint64 addr)
   }
 }
 
+// Wait for a child matching pid.  WNOHANG (1) returns 0 when matching
+// children exist but none has exited.  -1 means no matching child.
+int
+kwait4(int pid, uint64 addr, int options)
+{
+  struct proc *pp;
+  int havekids, retpid;
+  struct proc *p = myproc();
+
+  acquire(&wait_lock);
+  for(;;){
+    havekids = 0;
+    for(pp = proc; pp < &proc[NPROC]; pp++){
+      if(pp->parent != p)
+        continue;
+      if(pid > 0 && pp->pid != pid)
+        continue;
+      acquire(&pp->lock);
+      havekids = 1;
+      if(pp->state == ZOMBIE){
+        retpid = pp->pid;
+        if(addr != 0 && copyout(p->pagetable, addr, (char *)&pp->xstate,
+                                sizeof(pp->xstate)) < 0){
+          release(&pp->lock);
+          release(&wait_lock);
+          return -1;
+        }
+        freeproc(pp);
+        release(&pp->lock);
+        release(&wait_lock);
+        return retpid;
+      }
+      release(&pp->lock);
+    }
+    if(!havekids || killed(p)){
+      release(&wait_lock);
+      return -1;
+    }
+    if(options & 1){
+      release(&wait_lock);
+      return 0;
+    }
+    sleep(p, &wait_lock);
+  }
+}
+
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:

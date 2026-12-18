@@ -429,7 +429,7 @@ kexec(char *path, char **argv)
 
     // ld.so 必须靠 AT_PHDR/AT_PHNUM 找到主程序的程序头，缺了就会按错误的
     // 基址重定位，表现为往 0x2ceee 这种未映射地址写。
-    auxv[ai++] = 3;  auxv[ai++] = lbias + elf.phoff;          // AT_PHDR
+    auxv[ai++] = 3;  auxv[ai++] = first_load_va + (elf.phoff - first_load_off);  // AT_PHDR
     auxv[ai++] = 4;  auxv[ai++] = sizeof(struct proghdr);     // AT_PHENT
     auxv[ai++] = 5;  auxv[ai++] = elf.phnum;                  // AT_PHNUM
     auxv[ai++] = 9;  auxv[ai++] = lbias + elf.entry;          // AT_ENTRY

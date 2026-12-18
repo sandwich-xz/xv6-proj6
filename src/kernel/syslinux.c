@@ -128,7 +128,7 @@ void net_loopback_poll(void);
 #define L_recvfrom 207
 #define L_sendmsg 211
 #define L_recvmsg 212
-#define L_sigaltstack 131
+#define L_sigaltstack 132
 #define L_setsockopt 208
 #define L_getsockopt 209
 #define L_shutdown 210
@@ -669,7 +669,9 @@ sys_linux(uint64 num)
   }
   case L_exit:
   case L_exit_group:
-    kexit((int)a0);
+    // Linux wait status: exit code goes in bits 8..15.  The xv6 wait path
+    // stores the value verbatim, so encode it here for Linux parents.
+    kexit(((int)a0 & 0xff) << 8);
     return 0;
   case L_brk: {
     uint64 old = p->sz;
@@ -888,9 +890,14 @@ sys_linux(uint64 num)
   case L_wait4: {
     // 直接把子进程 pid 返回；wstatus 由 kwait 写入用户地址。
     // Linux 用 -ECHILD 表示已经没有子进程；返回 -1 会被 libc 当成 EPERM。
-    int r = kwait(a1);
+    int r = kwait4((int)a0, a1, (int)a2);
     return r < 0 ? (uint64)-10 : (uint64)r;
   }
+  case 129: // kill(pid, sig); our kernel has a single killed flag
+  case 130: // tkill(tid, sig)
+    return kkill((int)a0) < 0 ? (uint64)-3 : 0;
+  case 131: // tgkill(tgid, tid, sig)
+    return kkill((int)a1) < 0 ? (uint64)-3 : 0;
   case 124: // sched_yield
     yield();
     return 0;
