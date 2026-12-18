@@ -1,0 +1,313 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: running basic_testcode.sh
+#### OS COMP TEST GROUP START basic-musl ####
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing brk :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=7
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing chdir :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=8
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing clone :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=9
+            era=0x3000f3dc badv=0x15f80 badi=0x29c0a061 sp=0x15f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing close :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=10
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing dup2 :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=11
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing dup :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=12
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing execve :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=13
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing exit :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=14
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing fork :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=15
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing fstat :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=16
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing getcwd :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=17
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing getdents :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=18
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing getpid :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=19
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing getppid :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=20
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing gettimeofday :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=21
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing mkdir_ :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=22
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing mmap :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=23
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing mount :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=24
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing munmap :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=25
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing openat :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=26
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing open :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=27
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing pipe :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=28
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing read :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=29
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing sleep :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=30
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing times :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=31
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing umount :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=32
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing uname :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=33
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing unlink :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=34
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing wait :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=35
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing waitpid :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=36
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing write :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=37
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Testing yield :
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause 70000 pid=38
+            era=0x3000f3dc badv=0x13f80 badi=0x29c0a061 sp=0x13f58 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+Unknown signal
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+#### OS COMP TEST GROUP END basic-musl ####
+sh: waitpid: Operation not permitted
+autorun: done basic_testcode.sh timedout=0 status=0
+autorun: running lua_testcode.sh
+#### OS COMP TEST GROUP START lua-musl ####
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=44
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 43)
+usertrap(): unexpected trapcause f0000 pid=43
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=46
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 45)
+usertrap(): unexpected trapcause f0000 pid=45
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=48
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 47)
+usertrap(): unexpected trapcause f0000 pid=47
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=50
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 49)
+usertrap(): unexpected trapcause f0000 pid=49
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=52
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 51)
+usertrap(): unexpected trapcause f0000 pid=51
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=54
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 53)
+usertrap(): unexpected trapcause f0000 pid=53
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=56
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 55)
+usertrap(): unexpected trapcause f0000 pid=55
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=58
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 57)
+usertrap(): unexpected trapcause f0000 pid=57
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+usertrap(): unexpected trapcause f0000 pid=60
+            era=0x1200326d8 badv=0x1200326d8 badi=0x29c0a061 sp=0x12006acc0 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+linux: unimplemented syscall 291 (pid 59)
+usertrap(): unexpected trapcause f0000 pid=59
+            era=0x1201b64b8 badv=0x1201b64b8 badi=0x29c0a061 sp=0x120206780 crmd=0xb0 prmd=0x7
+sh: waitpid: Operation not permitted
+sh: waitpid: Operation not permitted
+#### OS COMP TEST GROUP END lua-musl ####
+sh: waitpid: Operation not permitted
+autorun: done lua_testcode.sh timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: running basic_testcode.sh
+usertrap(): unexpected trapcause f0000 pid=62
+            era=0x120000568 badv=0x120000568 badi=0x29c0a061 sp=0x12033ad50 crmd=0xb0 prmd=0x7
+autorun: done basic_testcode.sh timedout=0 status=-1
+autorun: running lua_testcode.sh
+usertrap(): unexpected trapcause f0000 pid=64
+            era=0x120000568 badv=0x120000568 badi=0x29c0a061 sp=0x12033ad60 crmd=0xb0 prmd=0x7
+autorun: done lua_testcode.sh timedout=0 status=-1
+autorun: scanning /mnt
+autorun: all test scripts finished
