@@ -1,0 +1,412 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 2 scripts in /mnt/musl
+autorun: running basic_testcode
+#### OS COMP TEST GROUP START basic-musl ####
+Testing brk :
+========== START test_brk ==========
+Before alloc,heap pos: 356352
+After alloc,heap pos: 356416
+Alloc again,heap pos: 356480
+========== END test_brk ==========
+Testing chdir :
+========== START test_chdir ==========
+chdir ret: 0
+  current working dir : /mnt/musl/basic/test_chdir
+========== END test_chdir ==========
+Testing clone :
+========== START test_clone ==========
+  Child says successfully!
+clone process successfully.
+pid:10
+========== END test_clone ==========
+Testing close :
+========== START test_close ==========
+  close 3 success.
+========== END test_close ==========
+Testing dup2 :
+========== START test_dup2 ==========
+  from fd 100
+========== END test_dup2 ==========
+Testing dup :
+========== START test_dup ==========
+  new fd is 3.
+========== END test_dup ==========
+Testing execve :
+========== START test_execve ==========
+  I am test_echo.
+execve success.
+========== END main ==========
+Testing exit :
+========== START test_exit ==========
+exit OK.
+========== END test_exit ==========
+Testing fork :
+========== START test_fork ==========
+  child process.
+  parent process. wstatus:0
+========== END test_fork ==========
+Testing fstat :
+========== START test_fstat ==========
+fstat ret: 0
+fstat: dev: 4, inode: 49, mode: 33279, nlink: 1, size: 52, atime: 0, mtime: 0, ctime: 0
+========== END test_fstat ==========
+Testing getcwd :
+========== START test_getcwd ==========
+getcwd: /mnt/musl/basic successfully!
+========== END test_getcwd ==========
+Testing getdents :
+========== START test_getdents ==========
+open fd:3
+getdents fd:248
+getdents success.
+.
+
+========== END test_getdents ==========
+Testing getpid :
+========== START test_getpid ==========
+getpid success.
+pid = 22
+========== END test_getpid ==========
+Testing getppid :
+========== START test_getppid ==========
+  getppid success. ppid : 1
+========== END test_getppid ==========
+Testing gettimeofday :
+========== START test_gettimeofday ==========
+gettimeofday success.
+start:580000, end:590000
+interval: 10000
+========== END test_gettimeofday ==========
+Testing mkdir_ :
+========== START test_mkdir ==========
+mkdir ret: 0
+  mkdir success.
+========== END test_mkdir ==========
+Testing mmap :
+========== START test_mmap ==========
+file len: 27
+mmap content:   Hello, mmap successfully!
+========== END test_mmap ==========
+Testing mount :
+========== START test_mount ==========
+Mounting dev:/dev/vda2 to ./mnt
+mount return: 0
+mount successfully
+umount return: 0
+========== END test_mount ==========
+Testing munmap :
+========== START test_munmap ==========
+file len: 27
+munmap return: 0
+munmap successfully!
+========== END test_munmap ==========
+Testing openat :
+========== START test_openat ==========
+open dir fd: 3
+openat fd: 4
+openat success.
+========== END test_openat ==========
+Testing open :
+========== START test_open ==========
+Hi, this is a text file.
+syscalls testing success!
+
+========== END test_open ==========
+Testing pipe :
+========== START test_pipe ==========
+ccppiidd:: 3 0
+2
+  Write to pipe successfully.
+
+========== END test_pipe ==========
+Testing read :
+========== START test_read ==========
+Hi, this is a text file.
+syscalls testing success!
+
+========== END test_read ==========
+Testing sleep :
+========== START test_sleep ==========
+sleep error.
+========== END test_sleep ==========
+Testing times :
+========== START test_times ==========
+mytimes success
+{tms_utime:0, tms_stime:0, tms_cutime:0, tms_cstime:0}
+========== END test_times ==========
+Testing umount :
+========== START test_umount ==========
+Mounting dev:/dev/vda2 to ./mnt
+mount return: 0
+umount success.
+return: 0
+========== END test_umount ==========
+Testing uname :
+========== START test_uname ==========
+Uname: Linux xv6 6.1.0 #1 SMP loongarch64 (none)
+========== END test_uname ==========
+Testing unlink :
+========== START test_unlink ==========
+  unlink success!
+========== END test_unlink ==========
+Testing wait :
+========== START test_wait ==========
+This is child process
+wait child success.
+wstatus: 0
+========== END test_wait ==========
+Testing waitpid :
+========== START test_waitpid ==========
+This is child process
+waitpid successfully.
+wstatus: 3
+========== END test_waitpid ==========
+Testing write :
+========== START test_write ==========
+Hello operating system contest.
+========== END test_write ==========
+Testing yield :
+========== START test_yield ==========
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 4 4 45.6.7.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 4 4 45.6.7.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 4 4 45.6.7.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 4 4 45.6.7.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 4 4 45.6.7.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+========== END test_yield ==========
+#### OS COMP TEST GROUP END basic-musl ####
+autorun: done basic_testcode timedout=0 status=0
+autorun: running lua_testcode.s
+#### OS COMP TEST GROUP START lua-musl ####
+testcase lua date.lua success
+testcase lua file_io.lua success
+testcase lua max_min.lua success
+testcase lua random.lua success
+testcase lua remove.lua success
+testcase lua round_num.lua success
+testcase lua sin30.lua success
+testcase lua sort.lua success
+testcase lua strings.lua success
+#### OS COMP TEST GROUP END lua-musl ####
+autorun: done lua_testcode.s timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: discovered 2 scripts in /mnt/glibc
+autorun: running basic_testcode
+#### OS COMP TEST GROUP START basic-glibc ####
+Testing brk :
+========== START test_brk ==========
+Before alloc,heap pos: 356352
+After alloc,heap pos: 356416
+Alloc again,heap pos: 356480
+========== END test_brk ==========
+Testing chdir :
+========== START test_chdir ==========
+chdir ret: 0
+  current working dir : /mnt/glibc/basic/test_chdir
+========== END test_chdir ==========
+Testing clone :
+========== START test_clone ==========
+  Child says successfully!
+clone process successfully.
+pid:78
+========== END test_clone ==========
+Testing close :
+========== START test_close ==========
+  close 4 success.
+========== END test_close ==========
+Testing dup2 :
+========== START test_dup2 ==========
+  from fd 100
+========== END test_dup2 ==========
+Testing dup :
+========== START test_dup ==========
+  new fd is 4.
+========== END test_dup ==========
+Testing execve :
+========== START test_execve ==========
+  I am test_echo.
+execve success.
+========== END main ==========
+Testing exit :
+========== START test_exit ==========
+exit OK.
+========== END test_exit ==========
+Testing fork :
+========== START test_fork ==========
+  child process.
+  parent process. wstatus:0
+========== END test_fork ==========
+Testing fstat :
+========== START test_fstat ==========
+fstat ret: 0
+fstat: dev: 4, inode: 131110, mode: 33279, nlink: 1, size: 52, atime: 0, mtime: 0, ctime: 0
+========== END test_fstat ==========
+Testing getcwd :
+========== START test_getcwd ==========
+getcwd: /mnt/glibc/basic successfully!
+========== END test_getcwd ==========
+Testing getdents :
+========== START test_getdents ==========
+open fd:4
+getdents fd:248
+getdents success.
+.
+
+========== END test_getdents ==========
+Testing getpid :
+========== START test_getpid ==========
+getpid success.
+pid = 90
+========== END test_getpid ==========
+Testing getppid :
+========== START test_getppid ==========
+  getppid success. ppid : 1
+========== END test_getppid ==========
+Testing gettimeofday :
+========== START test_gettimeofday ==========
+gettimeofday success.
+start:482000, end:482000
+interval: 0
+========== END test_gettimeofday ==========
+Testing mkdir_ :
+========== START test_mkdir ==========
+mkdir ret: 0
+  mkdir success.
+========== END test_mkdir ==========
+Testing mmap :
+========== START test_mmap ==========
+file len: 27
+mmap content:   Hello, mmap successfully!
+========== END test_mmap ==========
+Testing mount :
+========== START test_mount ==========
+Mounting dev:/dev/vda2 to ./mnt
+mount return: 0
+mount successfully
+umount return: 0
+========== END test_mount ==========
+Testing munmap :
+========== START test_munmap ==========
+file len: 27
+munmap return: 0
+munmap successfully!
+========== END test_munmap ==========
+Testing openat :
+========== START test_openat ==========
+open dir fd: 4
+openat fd: 5
+openat success.
+========== END test_openat ==========
+Testing open :
+========== START test_open ==========
+Hi, this is a text file.
+syscalls testing success!
+
+========== END test_open ==========
+Testing pipe :
+========== START test_pipe ==========
+ccppiidd:: 1 0
+00
+  Write to pipe successfully.
+
+========== END test_pipe ==========
+Testing read :
+========== START test_read ==========
+Hi, this is a text file.
+syscalls testing success!
+
+========== END test_read ==========
+Testing sleep :
+========== START test_sleep ==========
+sleep error.
+========== END test_sleep ==========
+Testing times :
+========== START test_times ==========
+mytimes success
+{tms_utime:0, tms_stime:0, tms_cutime:0, tms_cstime:0}
+========== END test_times ==========
+Testing umount :
+========== START test_umount ==========
+Mounting dev:/dev/vda2 to ./mnt
+mount return: 0
+umount success.
+return: 0
+========== END test_umount ==========
+Testing uname :
+========== START test_uname ==========
+Uname: Linux xv6 6.1.0 #1 SMP loongarch64 (none)
+========== END test_uname ==========
+Testing unlink :
+========== START test_unlink ==========
+  unlink success!
+========== END test_unlink ==========
+Testing wait :
+========== START test_wait ==========
+This is child process
+wait child success.
+wstatus: 0
+========== END test_wait ==========
+Testing waitpid :
+========== START test_waitpid ==========
+This is child process
+waitpid successfully.
+wstatus: 3
+========== END test_waitpid ==========
+Testing write :
+========== START test_write ==========
+Hello operating system contest.
+========== END test_write ==========
+Testing yield :
+========== START test_yield ==========
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 1 1 11113.4.5.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 1 1 11113.4.5.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 1 1 11113.4.5.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 1 1 11113.4.5.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+      III   aaammm   ccchhhiiilllddd   ppprrroooccceeessssss::: 1 1 11113.4.5.   iiittteeerrraaatttiiiooonnn 0. 1. 2.
+
+
+========== END test_yield ==========
+#### OS COMP TEST GROUP END basic-glibc ####
+autorun: done basic_testcode timedout=0 status=0
+autorun: running lua_testcode.s
+#### OS COMP TEST GROUP START lua-glibc ####
+testcase lua date.lua success
+testcase lua file_io.lua success
+testcase lua max_min.lua success
+testcase lua random.lua success
+testcase lua remove.lua success
+testcase lua round_num.lua success
+testcase lua sin30.lua success
+testcase lua sort.lua success
+testcase lua strings.lua success
+#### OS COMP TEST GROUP END lua-glibc ####
+autorun: done lua_testcode.s timedout=0 status=0
+autorun: scanning /mnt
+autorun: all test scripts finished

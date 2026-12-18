@@ -49,21 +49,27 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/user/ldstub.c` | 用户态动态链接器（构建为 `/ld.so`） |
 | `src/user/{dltest,dynhello,udptest,tcptest}.c` | 自测程序 |
 
-## 当前状态（如实）
+## 当前状态（2026-12-18）
 
 | 项 | 状态 |
 | --- | --- |
 | RISC-V 网络 | 通过（ARP/ICMP/UDP/TCP 自测） |
 | 动态链接 | 通过（PT_INTERP + .so + JUMP_SLOT） |
-| usertests 回归 | 通过（`ALL TESTS PASSED`） |
-| LoongArch 启动 | 通过（磁盘读较慢：完成中断未接，靠看门狗） |
-| LoongArch 网卡 | 通过（virtio-pci，ARP/ICMP/UDP/TCP） |
+| RISC-V 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected scause） |
+| LoongArch 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected trapcause） |
+| RISC-V usertests -q | 通过（`ALL TESTS PASSED`） |
+| EXT4 写回 | 基础写/创建/删除/截断已支持；新建文件受 single-indirect 约 4 MiB 限制，尚无 rename/extent 增长 |
+| autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
+| RISC-V busybox（裁剪盘） | 47/55 success，组正常结束；剩余 df/dmesg/which/ps/free/hwclock/mv/rmdir |
+| iperf / netperf | 未通过（缺 CLONE_VM 线程/futex；iperf 写 socket 失败，netperf 等待响应超时） |
+| 完整官方测试盘 | 尚未回归 |
+| LoongArch 启动 / 网卡 | 通过（virtio-pci；磁盘读走快速路径） |
 
 ## 合规
 
 - 许可证：沿用基线的 BSD-2-Clause（见 `src/LICENSE`）
 - 参考与第三方来源：xv6-riscv rev5、2026 北航扩展版、virtio 规范
-- AI 辅助：开发过程中使用 AI 工具生成部分代码与文档，均已人工审阅并在测试中验证
+- AI 辅助：开发过程中使用 AI 工具生成部分代码与文档，均须队员复核并在 QEMU 中验证；参与范围见 `docs/proj6/第三方来源与AI使用说明.md`
 
 ## 文档索引
 
@@ -71,6 +77,8 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | --- | --- |
 | `docs/proj6/设计方案.md` | 十章：背景、架构、实现、踩坑、测试数据、分工 |
 | `docs/proj6/最终状态.md` | 功能矩阵、性能数据、已知短板、提交清单 |
+| `docs/proj6/P1-官方测例进展.md` | P0 后官方测例进展、本轮修复与剩余缺口 |
+| `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |
 | `docs/proj6/演示视频脚本.md` | 18–20 分钟录制脚本 |

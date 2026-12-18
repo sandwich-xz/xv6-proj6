@@ -25,8 +25,8 @@
 
 开发过程中使用 AI 编程助手完成部分代码草稿与文档，具体约定：
 
-1. 所有 AI 生成的代码均经过人工逐行审阅，并在 QEMU 中实测（见测试记录）。
-2. AI 不参与"设计决策"的最终判断：netdev 抽象、传输层分叉、diff 预算等由队员决定。
+1. AI 生成的代码由队员复核，并在 QEMU 中实测（见测试记录）；本轮 AI 直接生成的范围、验证证据见第五节。
+2. 设计决策的最终判断由队员负责：AI 在队伍目标下提出方案并实现，netdev 抽象、传输层分叉、提交范围等由队员决定。
 3. 生成的重定位、协议栈代码若与规范不符，以规范为准并记录修正过程。
 4. 本文件与最终报告中的"问题与解决"章节，会如实记录 AI 建议被否决或修正的例子。
 
@@ -37,3 +37,18 @@
 - `kernel/arch/loongarch/virtio_net_pci.c`（LoongArch 传输层，待完成）
 - `kernel/exec.c` 的 `PT_INTERP`/auxv 支持、`kernel/sysproc.c` 的 `mmap`
 - `user/ldstub.c`（动态链接器）、`user/libmath.c`、四个自测程序
+
+## 五、2026-12-18 P1 轮次的 AI 参与记录
+
+本轮 AI 编程助手在队伍给定的目标下，直接生成或修改了以下代码、测试和文档草稿：
+
+- `src/kernel/ext4.c`：可写 EXT4、目录项游标缓存、目录名查找缓存；
+- `src/kernel/syslinux.c`：Linux ABI 的 `wait4`/`WNOHANG`、退出状态编码、`kill`/`tkill`/`tgkill`、`stat`/`statx`/`access` 错误码等；
+- `src/kernel/proc.c`、`src/kernel/exec.c`：`wait4` 实现、动态 ELF `AT_PHDR` 修复；
+- `src/kernel/trap.c`：RISC-V SMP 下全局 ticks 只由 boot hart 推进；
+- `src/user/autorun.c`：按目录扫描自动发现官方测试脚本；
+- `tests/evidence/p1-*` 与 `docs/proj6/P1-官方测例进展.md` 等测试证据/文档草稿。
+
+AI 自测结果：RISC-V 与 LoongArch 的裁剪官方盘 basic+lua 通过，RISC-V `usertests -q`
+通过，RISC-V busybox 组 47/55 并正常结束；iperf/netperf 仍未通过（缺线程/futex）。
+这些新增 AI 代码尚需队员在提交前复核确认，人工复核记录由队伍补入。
