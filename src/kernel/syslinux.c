@@ -537,6 +537,15 @@ nl_build_dump(uchar *b, uint seq)
   return o;
 }
 
+void
+proc_update_cwdpath(struct proc *p, const char *path)
+{
+  char newcwd[MAXPATH];
+
+  l_pathjoin(newcwd, p->cwdpath, path);
+  safestrcpy(p->cwdpath, newcwd, MAXPATH);
+}
+
 uint64
 sys_linux(uint64 num)
 {
@@ -898,7 +907,7 @@ sys_linux(uint64 num)
   case L_getpgid:
     return p->pid;
   case L_chdir: {
-    char path[MAXPATH], newcwd[MAXPATH];
+    char path[MAXPATH];
     struct inode *ip;
 
     if (copyinstr(p->pagetable, path, a0, MAXPATH) < 0)
@@ -918,8 +927,7 @@ sys_linux(uint64 num)
     iput(p->cwd);
     end_op();
     p->cwd = ip;
-    l_pathjoin(newcwd, p->cwdpath, path);
-    safestrcpy(p->cwdpath, newcwd, MAXPATH);
+    proc_update_cwdpath(p, path);
     return 0;
   }
   case L_clone: {

@@ -57,6 +57,8 @@
 #define VIRTIO0 0x10001000
 #define VIRTIO0_IRQ 1
 
+#define SIFIVE_TEST 0x100000L
+
 // proj6：第二个 virtio-mmio 槽位给网卡（qemu virt 依次分配 IRQ 1..8）
 #define VIRTIO1 0x10002000
 #define VIRTIO1_IRQ 2

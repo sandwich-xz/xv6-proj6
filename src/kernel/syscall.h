@@ -32,3 +32,5 @@
 #define SYS_accept   30
 #define SYS_mmap     31
 #define SYS_rdtime   32
+
+#define SYS_poweroff 33

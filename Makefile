@@ -413,12 +413,18 @@ verify-all:
 	@bash tests/full_usertests.sh loongarch
 	@echo "verify-all: ALL GREEN"
 
-# 评测机入口：make all 产出 kernel-rv 与 kernel-la（赛题要求的两个 ELF）
+# 官方评测入口：make all 产出两个 ELF 内核，以及可选的根盘镜像。
+# 评测机的 RISC-V 命令用 disk.img，LoongArch 命令用 disk-la.img 作为第二块盘。
 .PHONY: all
 all:
-	$(MAKE) -C src ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- kernel/kernel
-	cp src/kernel/kernel kernel-rv
 	$(MAKE) -C src clean
-	$(MAKE) -C src ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel
+	$(MAKE) -C src ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- kernel/kernel fs.img
+	cp src/kernel/kernel kernel-rv
+	cp src/fs.img disk.img
+	cp src/fs.img fs-rv.img
+	$(MAKE) -C src clean
+	$(MAKE) -C src ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 	cp src/kernel/kernel kernel-la
-	@echo "built: kernel-rv kernel-la"
+	cp src/fs.img disk-la.img
+	cp src/fs.img fs-la.img
+	@echo "built: kernel-rv kernel-la disk.img disk-la.img fs-rv.img fs-la.img"

@@ -17,6 +17,7 @@ COMMON_OBJS = \
   $K/fs.o \
   $K/ext2.o \
   $K/fat32.o \
+  $K/ext4.o \
   $K/vfs.o \
   $K/log.o \
   $K/sleeplock.o \
@@ -225,6 +226,7 @@ UPROGS=\
 	$U/_forktest\
 	$U/_grep\
 	$U/_init\
+	$U/_autorun\
 	$U/_kill\
 	$U/_ln\
 	$U/_ls\
@@ -250,12 +252,16 @@ UPROGS=\
 	$U/_dltest\
 	$U/_dynhello\
 	$U/_readtest\
-	$U/_linuxhello\
-	$U/_lxrun\
 	$U/_netbench\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\
+
+ifeq ($(ARCH),riscv)
+# linuxhello.c contains raw RISC-V Linux syscall assembly.
+UPROGS += $U/_linuxhello
+UPROGS += $U/_lxrun
+endif
 
 EXT2IMG = ext2.img
 BB ?= $(HOME)/oscomp/tools/busybox-1.36.1/busybox
@@ -333,8 +339,7 @@ QEMUOPTS += -netdev user,id=n0,hostfwd=udp::7777-:7777,hostfwd=tcp::7778-:7778
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-pci,drive=x0,disable-legacy=on,vectors=0
 else
-QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
-QEMUOPTS += -global virtio-mmio.force-legacy=false
+QEMUOPTS = -machine virt -bios default -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 QEMUOPTS += -device virtio-net-device,netdev=n0,bus=virtio-mmio-bus.1

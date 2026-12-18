@@ -100,6 +100,9 @@ struct fs_ops*  ext2_get_fs_ops(void);
 // fat32.c
 struct fs_ops*  fat32_get_fs_ops(void);
 
+// ext4.c
+struct fs_ops*  ext4_get_fs_ops(void);
+
 // kalloc.c
 void*           kalloc(void);
 void            kfree(void *);
@@ -256,3 +259,7 @@ uint64          sys_linux(uint64);
 void sbi_set_timer(uint64);
 
 extern int boot_hart;
+
+void proc_update_cwdpath(struct proc *, const char *);
+
+void start_secondary_harts(void);

@@ -13,6 +13,7 @@ enum fs_type {
   FS_XV6 = 1,
   FS_EXT2,
   FS_FAT32,
+  FS_EXT4,
 };
 
 enum mount_state {

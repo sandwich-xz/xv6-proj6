@@ -37,6 +37,8 @@ struct inode {
   short nlink;
   uint size;
   uint addrs[NDIRECT+2];   // +1: xv6 single indirect; +2: ext2 double indirect
+  uint ext4_block[15];     // raw ext4 i_block (extent tree root)
+  uint ext4_flags;         // raw ext4 i_flags
 };
 
 // map major device number to device functions.

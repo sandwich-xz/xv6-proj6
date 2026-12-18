@@ -39,3 +39,31 @@ start_s(uint64 hartid)
 
   main();
 }
+
+// SBI HSM: bring the other harts into our _entry after the boot hart
+// finishes its one-time setup.  OpenSBI leaves non-boot harts stopped.
+static uint64
+sbi_hart_start(uint64 hartid, uint64 start_addr, uint64 opaque)
+{
+  register uint64 a0 asm("a0") = hartid;
+  register uint64 a1 asm("a1") = start_addr;
+  register uint64 a2 asm("a2") = opaque;
+  register uint64 a6 asm("a6") = 0;
+  register uint64 a7 asm("a7") = 0x48534D;
+  asm volatile("ecall" : "+r"(a0)
+               : "r"(a1), "r"(a2), "r"(a6), "r"(a7) : "memory");
+  return a0;
+}
+
+void
+start_secondary_harts(void)
+{
+  extern void _entry(void);
+  int self = cpuid();
+
+  for(int i = 0; i < NCPU; i++){
+    if(i == self)
+      continue;
+    sbi_hart_start((uint64)i, (uint64)_entry, 0);
+  }
+}

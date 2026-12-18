@@ -27,6 +27,7 @@ void virtio_net_pci_set_ready(uint16);
 void virtio_net_pci_notify(uint16);
 uint8 virtio_net_pci_isr(void);
 void virtio_net_pci_dump(void);
+static uint32 net_version = 2;
 #else
 static uint64 net_base;
 static uint32 net_version;

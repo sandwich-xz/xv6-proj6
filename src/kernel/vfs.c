@@ -84,6 +84,8 @@ vfs_parse_fstype(char *fstype)
     return FS_EXT2;
   if(strncmp(fstype, "fat32", 6) == 0)
     return FS_FAT32;
+  if(strncmp(fstype, "ext4", 5) == 0)
+    return FS_EXT4;
   return FS_NONE;
 }
 
@@ -97,6 +99,8 @@ vfs_fsops(enum fs_type fstype)
     return ext2_get_fs_ops();
   case FS_FAT32:
     return fat32_get_fs_ops();
+  case FS_EXT4:
+    return ext4_get_fs_ops();
   default:
     return 0;
   }

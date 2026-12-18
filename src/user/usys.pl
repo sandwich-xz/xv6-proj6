@@ -59,3 +59,4 @@ entry("listen");
 entry("accept");
 entry("mmap");
 entry("rdtime");
+entry("poweroff");

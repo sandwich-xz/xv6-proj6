@@ -28,6 +28,7 @@ kvmmake(void)
 
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
+  kvmmap(kpgtbl, SIFIVE_TEST, SIFIVE_TEST, PGSIZE, PTE_R | PTE_W);
 
   // virtio mmio disk interface
   // QEMU virt exposes eight virtio-mmio slots.  We scan them at boot, so

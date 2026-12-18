@@ -49,6 +49,28 @@ main(void)
     if (f >= 0) { write(f, "discard\t9/tcp\n", 14); close(f); }
   }
 
+  // Official evaluation image: an EXT4 test disk is attached; mount it and
+  // let /autorun run the official test scripts before falling back to a shell.
+  mkdir("/mnt");
+  if(mount("ext4", "/mnt", 4) == 0){
+    printf("init: mounted ext4 at /mnt\n");
+    int apid = fork();
+    if(apid == 0){
+      char *aargv[] = { "autorun", 0 };
+      exec("autorun", aargv);
+      printf("init: exec autorun failed\n");
+      exit(1);
+    }
+    if(apid > 0){
+      int wpid;
+      for(;;){
+        wpid = wait((int *)0);
+        if(wpid == apid || wpid < 0)
+          break;
+      }
+    }
+  }
+
   for(;;){
     printf("init: starting sh\n");
     pid = fork();

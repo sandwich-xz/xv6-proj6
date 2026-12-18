@@ -12,6 +12,8 @@ default_dev(char *fstype)
     return 2;
   if(strcmp(fstype, "fat32") == 0)
     return 3;
+  if(strcmp(fstype, "ext4") == 0)
+    return 4;
   return 0;
 }
 

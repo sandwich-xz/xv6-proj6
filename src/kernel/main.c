@@ -32,6 +32,9 @@ main()
     virtio_net_init();
     netinit();       // network device (proj6)
     userinit();      // first user process
+#ifdef ARCH_RISCV
+    start_secondary_harts();
+#endif
     __sync_synchronize();
     started = 1;
   } else {

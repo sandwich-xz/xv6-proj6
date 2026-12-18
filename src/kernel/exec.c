@@ -108,13 +108,17 @@ kexec(char *path, char **argv)
       iunlockput(ip);
       end_op();
 
-      // 本内核没有 /bin、/usr/bin：这些目录下的解释器一律交给 busybox，
-      // applet 名取路径最后一段（sh / bash / ash / busybox）。
-      if(strncmp(script, "/bin/", 5) == 0 || strncmp(script, "/usr/bin/", 9) == 0 ||
-         strncmp(script, "/sbin/", 6) == 0){
+      // Linux scripts say "#!/bin/sh" (or similar).  This kernel keeps the
+      // busybox at /mnt/busybox on the root disk or next to the official test
+      // scripts under /mnt/musl and /mnt/glibc.
+      {
         char base[32];
         char *b = script + strlen(script) - 1;
-        int k;
+        int k, isbb, found = 0;
+        char cand[MAXPATH];
+        const char *dirs[9];
+        int nd = 0;
+
         while(b > script && *b != '/')
           b--;
         if(*b == '/')
@@ -122,10 +126,38 @@ kexec(char *path, char **argv)
         for(k = 0; b[k] && k < (int)sizeof(base) - 1; k++)
           base[k] = b[k];
         base[k] = 0;
-        safestrcpy(script, "/mnt/busybox", MAXPATH);
-        nargv[argi++] = base;
-      } else {
-        nargv[argi++] = script;
+        isbb = (strncmp(base, "busybox", 32) == 0 || strncmp(base, "sh", 32) == 0 ||
+                strncmp(base, "ash", 32) == 0 || strncmp(base, "bash", 32) == 0);
+        if(isbb){
+          if(strncmp(path, "/mnt/glibc/", 11) == 0)
+            dirs[nd++] = "/mnt/glibc/";
+          if(strncmp(path, "/mnt/musl/", 10) == 0)
+            dirs[nd++] = "/mnt/musl/";
+          dirs[nd++] = "/mnt/";
+          dirs[nd++] = "/mnt/musl/";
+          dirs[nd++] = "/mnt/glibc/";
+          dirs[nd++] = "/";
+          dirs[nd++] = "/bin/";
+          for(int d = 0; d < nd && !found; d++){
+            int n = 0;
+            for(const char *q = dirs[d]; *q && n < MAXPATH - 8; q++)
+              cand[n++] = *q;
+            for(const char *q = "busybox"; *q && n < MAXPATH - 1; q++)
+              cand[n++] = *q;
+            cand[n] = 0;
+            struct inode *ti = namei(cand);
+            if(ti){
+              iput(ti);
+              safestrcpy(script, cand, MAXPATH);
+              found = 1;
+            }
+          }
+          if(!found)
+            safestrcpy(script, "/mnt/busybox", MAXPATH);
+          nargv[argi++] = base;
+        } else {
+          nargv[argi++] = script;
+        }
       }
       if(sarg[0])
         nargv[argi++] = sarg;
@@ -212,6 +244,16 @@ kexec(char *path, char **argv)
       safestrcpy(alt, "/mnt/glibc/lib/", MAXPATH);
       safestrcpy(alt + 15, base, MAXPATH - 15);
       iip = namei(alt);
+      if(iip == 0){
+        safestrcpy(alt, "/mnt/musl/lib/", MAXPATH);
+        safestrcpy(alt + 14, base, MAXPATH - 14);
+        iip = namei(alt);
+      }
+      if(iip == 0 && strncmp(base, "ld-musl", 7) == 0){
+        // musl's libc.so is also its dynamic linker; the official disk has
+        // no separate ld-musl symlink.
+        iip = namei("/mnt/musl/lib/libc.so");
+      }
     }
     if(iip == 0)
       goto bad;

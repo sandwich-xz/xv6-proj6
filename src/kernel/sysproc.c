@@ -152,3 +152,24 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64
+sys_poweroff(void)
+{
+#ifdef ARCH_RISCV
+  register uint64 a0 asm("a0") = 0;            // reset_type = shutdown
+  register uint64 a1 asm("a1") = 0;            // reset_reason
+  register uint64 a6 asm("a6") = 0;            // SRST func = system_reset
+  register uint64 a7 asm("a7") = 0x53525354UL; // SBI_EXT_SRST
+  asm volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a6), "r"(a7) : "memory");
+  *(volatile uint32 *)SIFIVE_TEST = 0x5555;
+  for(;;)
+    asm volatile("wfi");
+#else
+  // QEMU loongarch virt implements the ACPI GED at 0x100e0000.
+  // Writing SLP_EN|SLP_TYP_S5 (0x34) powers the machine off.
+  *(volatile uint8 *)(0x100e001cUL | DMWIN_MASK) = 0x34;
+  for(;;)
+    asm volatile("idle 0");
+#endif
+}

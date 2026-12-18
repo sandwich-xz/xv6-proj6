@@ -459,6 +459,7 @@ sys_chdir(void)
   iput(p->cwd);
   end_op();
   p->cwd = ip;
+  proc_update_cwdpath(p, path);
   return 0;
 }
 
