@@ -252,3 +252,7 @@ void            netdev_input(uchar *, uint);
 #define NELEM(x) (sizeof(x)/sizeof((x)[0]))
 
 uint64          sys_linux(uint64);
+
+void sbi_set_timer(uint64);
+
+extern int boot_hart;

@@ -8,6 +8,7 @@
 #define EXT2DEV       2  // logical device number of ext2 disk image
 #define EXT2SIZE   8192  // ext2 image size in xv6 blocks
 #define FAT32DEV      3  // logical device number of fat32 disk image
+#define EXT4DEV       4  // logical device number of official EXT4 test disk
 #define MAXARG       32  // max exec arguments
 #define MAXOPBLOCKS  10  // max # of blocks any FS op writes
 #define LOGBLOCKS    (MAXOPBLOCKS*3)  // max data blocks in on-disk log

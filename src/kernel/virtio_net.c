@@ -28,7 +28,10 @@ void virtio_net_pci_notify(uint16);
 uint8 virtio_net_pci_isr(void);
 void virtio_net_pci_dump(void);
 #else
-#define R(r) ((volatile uint32 *)(VIRTIO1 + (r)))
+static uint64 net_base;
+static uint32 net_version;
+#define R(r) ((volatile uint32 *)(net_base + (r)))
+static char netqmem[2][2 * PGSIZE] __attribute__((aligned(PGSIZE)));
 #endif
 
 #define VIRTIO_NET_F_MRG_RXBUF 15
@@ -133,14 +136,21 @@ vn_setup_queue(uint16 q, struct vq *v, uint16 num)
   virtio_net_pci_set_ready(1);
 #else
   *R(VIRTIO_MMIO_QUEUE_SEL) = q;
-  *R(VIRTIO_MMIO_QUEUE_NUM) = num;
-  *R(VIRTIO_MMIO_QUEUE_DESC_LOW) = vaddr_dma(v->desc);
-  *R(VIRTIO_MMIO_QUEUE_DESC_HIGH) = vaddr_dma(v->desc) >> 32;
-  *R(VIRTIO_MMIO_DRIVER_DESC_LOW) = vaddr_dma(v->avail);
-  *R(VIRTIO_MMIO_DRIVER_DESC_HIGH) = vaddr_dma(v->avail) >> 32;
-  *R(VIRTIO_MMIO_DEVICE_DESC_LOW) = vaddr_dma(v->used);
-  *R(VIRTIO_MMIO_DEVICE_DESC_HIGH) = vaddr_dma(v->used) >> 32;
-  *R(VIRTIO_MMIO_QUEUE_READY) = 1;
+  if(net_version == 1){
+    *R(VIRTIO_MMIO_GUEST_PAGE_SIZE) = PGSIZE;
+    *R(VIRTIO_MMIO_QUEUE_ALIGN) = PGSIZE;
+    *R(VIRTIO_MMIO_QUEUE_NUM) = num;
+    *R(VIRTIO_MMIO_QUEUE_PFN) = vaddr_dma(v->desc) >> 12;
+  } else {
+    *R(VIRTIO_MMIO_QUEUE_NUM) = num;
+    *R(VIRTIO_MMIO_QUEUE_DESC_LOW) = vaddr_dma(v->desc);
+    *R(VIRTIO_MMIO_QUEUE_DESC_HIGH) = vaddr_dma(v->desc) >> 32;
+    *R(VIRTIO_MMIO_DRIVER_DESC_LOW) = vaddr_dma(v->avail);
+    *R(VIRTIO_MMIO_DRIVER_DESC_HIGH) = vaddr_dma(v->avail) >> 32;
+    *R(VIRTIO_MMIO_DEVICE_DESC_LOW) = vaddr_dma(v->used);
+    *R(VIRTIO_MMIO_DEVICE_DESC_HIGH) = vaddr_dma(v->used) >> 32;
+    *R(VIRTIO_MMIO_QUEUE_READY) = 1;
+  }
 #endif
   v->num = num;
   v->last_used = 0;
@@ -231,6 +241,8 @@ void
 virtio_net_intr(void)
 {
 #ifndef ARCH_LOONGARCH
+  if (net_base == 0)
+    return;
   uint32 isr = *R(VIRTIO_MMIO_INTERRUPT_STATUS);
   *R(VIRTIO_MMIO_INTERRUPT_ACK) = isr;
 #else
@@ -268,10 +280,24 @@ virtio_net_init(void)
     return;
   }
 #else
-  if (*R(VIRTIO_MMIO_MAGIC_VALUE) != 0x74726976 ||
-      *R(VIRTIO_MMIO_VERSION) != 2 || *R(VIRTIO_MMIO_DEVICE_ID) != 1 ||
-      *R(VIRTIO_MMIO_VENDOR_ID) != 0x554d4551) {
-    printf("net: no virtio-net at 0x%lx\n", (uint64)VIRTIO1);
+  for(int slot = 0; slot < 8; slot++){
+    uint64 base = VIRTIO0 + (uint64)slot * 0x1000;
+    volatile uint32 *regs = (volatile uint32 *)base;
+    if(regs[VIRTIO_MMIO_MAGIC_VALUE / 4] != 0x74726976)
+      continue;
+    uint32 ver = regs[VIRTIO_MMIO_VERSION / 4];
+    if(ver != 1 && ver != 2)
+      continue;
+    if(regs[VIRTIO_MMIO_DEVICE_ID / 4] != 1)
+      continue;
+    if(regs[VIRTIO_MMIO_VENDOR_ID / 4] != 0x554d4551)
+      continue;
+    net_base = base;
+    net_version = ver;
+    break;
+  }
+  if(net_base == 0){
+    printf("net: no virtio-net\n");
     return;
   }
 #endif
@@ -291,11 +317,13 @@ virtio_net_init(void)
   features &= ~(1ULL << VIRTIO_RING_F_INDIRECT_DESC);
   vn_set_features(features);
 
-  status |= VIRTIO_CONFIG_S_FEATURES_OK;
-  vn_set_status(status);
-  if (!(vn_status() & VIRTIO_CONFIG_S_FEATURES_OK)) {
-    printf("net: FEATURES_OK unset\n");
-    return;
+  if (net_version == 2) {
+    status |= VIRTIO_CONFIG_S_FEATURES_OK;
+    vn_set_status(status);
+    if (!(vn_status() & VIRTIO_CONFIG_S_FEATURES_OK)) {
+      printf("net: FEATURES_OK unset\n");
+      return;
+    }
   }
 
   qmax = vn_queue_max();
@@ -304,19 +332,32 @@ virtio_net_init(void)
   if (qmax > NUM)
     qmax = NUM;
 
-  rxq.desc = rxdesc;
-  rxq.avail = &rxavail;
-  rxq.used = &rxused;
-  txq.desc = txdesc;
-  txq.avail = &txavail;
-  txq.used = &txused;
   txbuf = txbuffer;
-  memset(rxdesc, 0, sizeof(rxdesc));
-  memset(txdesc, 0, sizeof(txdesc));
-  memset(&rxavail, 0, sizeof(rxavail));
-  memset(&rxused, 0, sizeof(rxused));
-  memset(&txavail, 0, sizeof(txavail));
-  memset(&txused, 0, sizeof(txused));
+#ifndef ARCH_LOONGARCH
+  if(net_version == 1){
+    memset(netqmem, 0, sizeof(netqmem));
+    rxq.desc = (struct virtq_desc *)netqmem[0];
+    rxq.avail = (struct virtq_avail *)(netqmem[0] + 128);
+    rxq.used = (struct virtq_used *)(netqmem[0] + PGSIZE);
+    txq.desc = (struct virtq_desc *)netqmem[1];
+    txq.avail = (struct virtq_avail *)(netqmem[1] + 128);
+    txq.used = (struct virtq_used *)(netqmem[1] + PGSIZE);
+  } else
+#endif
+  {
+    rxq.desc = rxdesc;
+    rxq.avail = &rxavail;
+    rxq.used = &rxused;
+    txq.desc = txdesc;
+    txq.avail = &txavail;
+    txq.used = &txused;
+    memset(rxdesc, 0, sizeof(rxdesc));
+    memset(txdesc, 0, sizeof(txdesc));
+    memset(&rxavail, 0, sizeof(rxavail));
+    memset(&rxused, 0, sizeof(rxused));
+    memset(&txavail, 0, sizeof(txavail));
+    memset(&txused, 0, sizeof(txused));
+  }
 
   vn_setup_queue(0, &rxq, qmax);
   vn_setup_queue(1, &txq, qmax);
@@ -333,7 +374,7 @@ virtio_net_init(void)
   netdev.mac[5] = 0x57;
 #else
   for (i = 0; i < ETH_ALEN; i++)
-    netdev.mac[i] = *(volatile uint8 *)((uint64)VIRTIO1 + 0x100 + i);
+    netdev.mac[i] = *(volatile uint8 *)(net_base + 0x100 + i);
 #endif
   netdev.name[0] = 'v';
   netdev.name[1] = 'i';

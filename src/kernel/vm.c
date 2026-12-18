@@ -30,7 +30,11 @@ kvmmake(void)
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
 
   // virtio mmio disk interface
-  kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
+  // QEMU virt exposes eight virtio-mmio slots.  We scan them at boot, so
+  // map them all (not just the first two).
+  for(int i = 0; i < 8; i++)
+    kvmmap(kpgtbl, VIRTIO0 + i * 0x1000, VIRTIO0 + i * 0x1000, PGSIZE,
+           PTE_R | PTE_W);
 
   // proj6：网卡的 virtio-mmio 槽位
   kvmmap(kpgtbl, VIRTIO1, VIRTIO1, PGSIZE, PTE_R | PTE_W);

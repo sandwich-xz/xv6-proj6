@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// LoongArch virtio block devices over PCI.  Up to two block devices are
+// supported so the official test disk and the project system disk can both
+// be present.
 #include "types.h"
 #include "param.h"
 #include "memlayout.h"
@@ -23,6 +27,8 @@
 #define VIRTIO_PCI_CAP_NOTIFY_CFG 2
 #define VIRTIO_PCI_CAP_ISR_CFG    3
 
+#define NVP 2
+
 struct virtio_pci_common_cfg {
   uint32 device_feature_select;
   uint32 device_feature;
@@ -42,13 +48,17 @@ struct virtio_pci_common_cfg {
   uint64 queue_device;
 };
 
-static volatile struct virtio_pci_common_cfg *common_cfg;
-static volatile uint8 *isr_cfg;
-static volatile uint16 *notify_cfg;
-static uint32 notify_off_multiplier;
+struct vpci_state {
+  uint busno, devno, funcno;
+  uint64 bar_addr[6];
+  volatile struct virtio_pci_common_cfg *common_cfg;
+  volatile uint8 *isr_cfg;
+  volatile uint16 *notify_cfg;
+  uint32 notify_off_multiplier;
+};
 
-static uint busno, devno, funcno;
-static uint64 bar_addr[6];
+static struct vpci_state vpci[NVP];
+static int vpci_count;
 static uint64 next_mmio = PCI_MMIO_BASE & ~DMWIN_MASK;
 
 static uint64
@@ -60,31 +70,31 @@ pci_conf_addr(uint bus, uint dev, uint func, uint off)
 static uint8
 pci_read8(uint bus, uint dev, uint func, uint off)
 {
-  return *(volatile uint8*)pci_conf_addr(bus, dev, func, off);
+  return *(volatile uint8 *)pci_conf_addr(bus, dev, func, off);
 }
 
 static uint16
 pci_read16(uint bus, uint dev, uint func, uint off)
 {
-  return *(volatile uint16*)pci_conf_addr(bus, dev, func, off);
+  return *(volatile uint16 *)pci_conf_addr(bus, dev, func, off);
 }
 
 static uint32
 pci_read32(uint bus, uint dev, uint func, uint off)
 {
-  return *(volatile uint32*)pci_conf_addr(bus, dev, func, off);
+  return *(volatile uint32 *)pci_conf_addr(bus, dev, func, off);
 }
 
 static void
 pci_write16(uint bus, uint dev, uint func, uint off, uint16 val)
 {
-  *(volatile uint16*)pci_conf_addr(bus, dev, func, off) = val;
+  *(volatile uint16 *)pci_conf_addr(bus, dev, func, off) = val;
 }
 
 static void
 pci_write32(uint bus, uint dev, uint func, uint off, uint32 val)
 {
-  *(volatile uint32*)pci_conf_addr(bus, dev, func, off) = val;
+  *(volatile uint32 *)pci_conf_addr(bus, dev, func, off) = val;
 }
 
 static uint64
@@ -107,22 +117,20 @@ alloc_mmio(uint64 size)
 }
 
 static void
-alloc_bars(uint bus, uint dev, uint func)
+alloc_bars(struct vpci_state *s)
 {
   for(int i = 0; i < 6; i++){
     uint off = PCI_BAR0 + i * 4;
-    uint32 old = pci_read32(bus, dev, func, off);
+    uint32 old = pci_read32(s->busno, s->devno, s->funcno, off);
 
-    pci_write32(bus, dev, func, off, 0xffffffff);
-    uint32 low = pci_read32(bus, dev, func, off);
-    pci_write32(bus, dev, func, off, old);
+    pci_write32(s->busno, s->devno, s->funcno, off, 0xffffffff);
+    uint32 low = pci_read32(s->busno, s->devno, s->funcno, off);
+    pci_write32(s->busno, s->devno, s->funcno, off, old);
 
     if(low == 0 || low == 0xffffffff)
       continue;
-    if(low & 0x1){
-      pci_write32(bus, dev, func, off, old);
+    if(low & 0x1)
       continue;
-    }
 
     uint64 mask;
     uint64 size;
@@ -130,186 +138,207 @@ alloc_bars(uint bus, uint dev, uint func)
     int type = (low >> 1) & 0x3;
 
     if(type == 0x2 && i + 1 < 6){
-      uint32 oldhi = pci_read32(bus, dev, func, off + 4);
-      pci_write32(bus, dev, func, off + 4, 0xffffffff);
-      uint32 high = pci_read32(bus, dev, func, off + 4);
-      pci_write32(bus, dev, func, off + 4, oldhi);
+      uint32 oldhi = pci_read32(s->busno, s->devno, s->funcno, off + 4);
+      pci_write32(s->busno, s->devno, s->funcno, off + 4, 0xffffffff);
+      uint32 high = pci_read32(s->busno, s->devno, s->funcno, off + 4);
+      pci_write32(s->busno, s->devno, s->funcno, off + 4, oldhi);
       mask = ((uint64)high << 32) | (low & ~0xf);
       size = -mask;
       addr = alloc_mmio(size);
-      pci_write32(bus, dev, func, off, (uint32)addr);
-      pci_write32(bus, dev, func, off + 4, (uint32)(addr >> 32));
-      bar_addr[i] = addr | DMWIN_MASK;
+      pci_write32(s->busno, s->devno, s->funcno, off, (uint32)addr);
+      pci_write32(s->busno, s->devno, s->funcno, off + 4,
+                  (uint32)(addr >> 32));
+      s->bar_addr[i] = addr | DMWIN_MASK;
       i++;
     } else {
       mask = low & ~0xf;
       size = (uint32)(-mask);
       addr = alloc_mmio(size);
-      pci_write32(bus, dev, func, off, (uint32)addr);
-      bar_addr[i] = addr | DMWIN_MASK;
+      pci_write32(s->busno, s->devno, s->funcno, off, (uint32)addr);
+      s->bar_addr[i] = addr | DMWIN_MASK;
     }
   }
 }
 
-static void
-find_device(void)
+// Find the idx-th virtio-blk PCI function.
+static int
+find_device(int idx, struct vpci_state *s)
 {
+  int seen = 0;
+
   for(uint dev = 0; dev < 32; dev++){
-    uint16 vendor = pci_read16(0, dev, 0, PCI_VENDOR_ID);
-    uint16 device = pci_read16(0, dev, 0, PCI_DEVICE_ID);
-    if(vendor == PCI_VENDOR_VIRTIO && device == PCI_DEVICE_VIRTIO_BLK){
-      busno = 0;
-      devno = dev;
-      funcno = 0;
-      return;
+    for(uint func = 0; func < 8; func++){
+      uint16 vendor = pci_read16(0, dev, func, PCI_VENDOR_ID);
+      if(vendor != PCI_VENDOR_VIRTIO)
+        continue;
+      uint16 device = pci_read16(0, dev, func, PCI_DEVICE_ID);
+      if(device != PCI_DEVICE_VIRTIO_BLK)
+        continue;
+      if(seen++ != idx)
+        continue;
+      s->busno = 0;
+      s->devno = dev;
+      s->funcno = func;
+      return 0;
     }
   }
-  panic("virtio pci disk");
+  return -1;
 }
 
 static uint64
-cap_addr(uint8 bar, uint32 off)
+cap_addr(struct vpci_state *s, uint8 bar, uint32 off)
 {
-  if(bar >= 6 || bar_addr[bar] == 0)
+  if(bar >= 6 || s->bar_addr[bar] == 0)
     panic("virtio pci cap bar");
-  return bar_addr[bar] + off;
+  return s->bar_addr[bar] + off;
 }
 
 static void
-parse_caps(void)
+parse_caps(struct vpci_state *s)
 {
-  uint8 cap = pci_read8(busno, devno, funcno, PCI_CAPABILITY_LIST);
+  uint8 cap = pci_read8(s->busno, s->devno, s->funcno, PCI_CAPABILITY_LIST);
 
   while(cap){
-    uint8 id = pci_read8(busno, devno, funcno, cap);
-    uint8 next = pci_read8(busno, devno, funcno, cap + 1);
+    uint8 id = pci_read8(s->busno, s->devno, s->funcno, cap);
+    uint8 next = pci_read8(s->busno, s->devno, s->funcno, cap + 1);
 
     if(id == PCI_CAP_ID_VNDR){
-      uint8 cfg_type = pci_read8(busno, devno, funcno, cap + 3);
-      uint8 bar = pci_read8(busno, devno, funcno, cap + 4);
-      uint32 offset = pci_read32(busno, devno, funcno, cap + 8);
+      uint8 cfg_type = pci_read8(s->busno, s->devno, s->funcno, cap + 3);
+      uint8 bar = pci_read8(s->busno, s->devno, s->funcno, cap + 4);
+      uint32 offset = pci_read32(s->busno, s->devno, s->funcno, cap + 8);
 
       if(cfg_type == VIRTIO_PCI_CAP_COMMON_CFG){
-        common_cfg = (volatile struct virtio_pci_common_cfg*)cap_addr(bar, offset);
+        s->common_cfg = (volatile struct virtio_pci_common_cfg *)
+                        cap_addr(s, bar, offset);
       } else if(cfg_type == VIRTIO_PCI_CAP_NOTIFY_CFG){
-        notify_cfg = (volatile uint16*)cap_addr(bar, offset);
-        notify_off_multiplier = pci_read32(busno, devno, funcno, cap + 16);
+        s->notify_cfg = (volatile uint16 *)cap_addr(s, bar, offset);
+        s->notify_off_multiplier =
+            pci_read32(s->busno, s->devno, s->funcno, cap + 16);
       } else if(cfg_type == VIRTIO_PCI_CAP_ISR_CFG){
-        isr_cfg = (volatile uint8*)cap_addr(bar, offset);
+        s->isr_cfg = (volatile uint8 *)cap_addr(s, bar, offset);
       }
     }
     cap = next;
   }
 
-  if(common_cfg == 0 || notify_cfg == 0 || isr_cfg == 0)
+  if(s->common_cfg == 0 || s->notify_cfg == 0 || s->isr_cfg == 0)
     panic("virtio pci caps");
 }
 
-void
-virtio_pci_init(void)
+int
+virtio_pci_init(int idx)
 {
-  find_device();
-  alloc_bars(busno, devno, funcno);
-  parse_caps();
+  struct vpci_state *s;
 
-  pci_write16(busno, devno, funcno, PCI_COMMAND,
+  if(idx < 0 || idx >= NVP)
+    return -1;
+  s = &vpci[idx];
+  if(find_device(idx, s) < 0)
+    return -1;
+  alloc_bars(s);
+  parse_caps(s);
+
+  pci_write16(s->busno, s->devno, s->funcno, PCI_COMMAND,
               PCI_COMMAND_IO | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER);
+  vpci_count = idx + 1;
+  return 0;
 }
 
 uint8
-virtio_pci_get_status(void)
+virtio_pci_get_status(int idx)
 {
-  return common_cfg->device_status;
+  return vpci[idx].common_cfg->device_status;
 }
 
 void
-virtio_pci_set_status(uint8 status)
+virtio_pci_set_status(int idx, uint8 status)
 {
-  common_cfg->device_status = status;
+  vpci[idx].common_cfg->device_status = status;
 }
 
 uint64
-virtio_pci_get_features(void)
+virtio_pci_get_features(int idx)
 {
   uint64 features;
 
-  common_cfg->device_feature_select = 0;
-  features = common_cfg->device_feature;
-  common_cfg->device_feature_select = 1;
-  features |= ((uint64)common_cfg->device_feature) << 32;
+  vpci[idx].common_cfg->device_feature_select = 0;
+  features = vpci[idx].common_cfg->device_feature;
+  vpci[idx].common_cfg->device_feature_select = 1;
+  features |= ((uint64)vpci[idx].common_cfg->device_feature) << 32;
   return features;
 }
 
 void
-virtio_pci_set_features(uint64 features)
+virtio_pci_set_features(int idx, uint64 features)
 {
-  common_cfg->driver_feature_select = 0;
-  common_cfg->driver_feature = features;
-  common_cfg->driver_feature_select = 1;
-  common_cfg->driver_feature = features >> 32;
+  vpci[idx].common_cfg->driver_feature_select = 0;
+  vpci[idx].common_cfg->driver_feature = features;
+  vpci[idx].common_cfg->driver_feature_select = 1;
+  vpci[idx].common_cfg->driver_feature = features >> 32;
 }
 
 void
-virtio_pci_select_queue(uint16 queue)
+virtio_pci_select_queue(int idx, uint16 queue)
 {
-  common_cfg->queue_select = queue;
+  vpci[idx].common_cfg->queue_select = queue;
 }
 
 uint16
-virtio_pci_queue_max(void)
+virtio_pci_queue_max(int idx)
 {
-  return common_cfg->queue_size;
+  return vpci[idx].common_cfg->queue_size;
 }
 
 uint16
-virtio_pci_queue_ready(void)
+virtio_pci_queue_ready(int idx)
 {
-  return common_cfg->queue_enable;
+  return vpci[idx].common_cfg->queue_enable;
 }
 
 void
-virtio_pci_set_queue_num(uint16 num)
+virtio_pci_set_queue_num(int idx, uint16 num)
 {
-  common_cfg->queue_size = num;
+  vpci[idx].common_cfg->queue_size = num;
 }
 
 void
-virtio_pci_set_queue_desc(uint64 addr)
+virtio_pci_set_queue_desc(int idx, uint64 addr)
 {
-  common_cfg->queue_desc = addr;
+  vpci[idx].common_cfg->queue_desc = addr;
 }
 
 void
-virtio_pci_set_queue_avail(uint64 addr)
+virtio_pci_set_queue_avail(int idx, uint64 addr)
 {
-  common_cfg->queue_driver = addr;
+  vpci[idx].common_cfg->queue_driver = addr;
 }
 
 void
-virtio_pci_set_queue_used(uint64 addr)
+virtio_pci_set_queue_used(int idx, uint64 addr)
 {
-  common_cfg->queue_device = addr;
+  vpci[idx].common_cfg->queue_device = addr;
 }
 
 void
-virtio_pci_set_queue_ready(uint16 ready)
+virtio_pci_set_queue_ready(int idx, uint16 ready)
 {
-  common_cfg->queue_msix_vector = 0xffff;
-  common_cfg->queue_enable = ready;
+  vpci[idx].common_cfg->queue_msix_vector = 0xffff;
+  vpci[idx].common_cfg->queue_enable = ready;
 }
 
 void
-virtio_pci_notify(uint16 queue)
+virtio_pci_notify(int idx, uint16 queue)
 {
   uint16 off;
 
-  common_cfg->queue_select = queue;
-  off = common_cfg->queue_notify_off;
-  *(volatile uint16*)((uint64)notify_cfg + off * notify_off_multiplier) = queue;
+  vpci[idx].common_cfg->queue_select = queue;
+  off = vpci[idx].common_cfg->queue_notify_off;
+  *(volatile uint16 *)((uint64)vpci[idx].notify_cfg +
+                       off * vpci[idx].notify_off_multiplier) = queue;
 }
 
 void
-virtio_pci_intr_ack(void)
+virtio_pci_intr_ack(int idx)
 {
-  (void)*isr_cfg;
+  (void)*vpci[idx].isr_cfg;
 }

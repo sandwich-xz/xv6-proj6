@@ -166,11 +166,13 @@ kerneltrap()
 void
 clockintr()
 {
-  if(cpuid() == 0){
-    acquire(&tickslock);
-    ticks++;
-    wakeup(&ticks);
-    release(&tickslock);
+  // OpenSBI may boot on any hart; count ticks on whichever hart takes
+  // timer interrupts so wall-clock time advances under -smp.
+  acquire(&tickslock);
+  ticks++;
+  wakeup(&ticks);
+  release(&tickslock);
+  if(cpuid() == boot_hart){
     net_loopback_poll();
     tcp_timer();
   }
@@ -178,7 +180,7 @@ clockintr()
   // ask for the next timer interrupt. this also clears
   // the interrupt request. 1000000 is about a tenth
   // of a second.
-  w_stimecmp(r_time() + 1000000);
+  sbi_set_timer(r_time() + 1000000);
 }
 
 // check if it's an external interrupt or software interrupt,
@@ -199,9 +201,10 @@ devintr()
 
     if(irq == UART0_IRQ){
       uartintr();
-    } else if(irq == VIRTIO0_IRQ){
+    } else if(irq >= 1 && irq <= 8){
+      // Virtio-mmio slot n raises IRQ n+1.  Scan-based drivers handle all
+      // their devices, so no fixed slot assignment is needed.
       virtio_disk_intr();
-    } else if(irq == VIRTIO1_IRQ){
       virtio_net_intr();
     } else if(irq){
       printf("unexpected interrupt irq=%d\n", irq);
