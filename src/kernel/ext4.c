@@ -58,6 +58,121 @@ static struct ext4_fs ext4fs;
 static struct inode_ops ext4_inode_ops;
 static struct fs_ops ext4_fs_ops;
 
+// Directory entry reads are sequential in practice (ls/getdents).  Without
+// a cursor every dirent read rescans the whole directory, which makes a
+// recursive find over the official image quadratic.  The cache stores only a
+// (block, offset, consumed-entry-count) hint keyed by inode.
+#define E4_DCACHE_SLOTS 32
+struct e4_dcache {
+  uint dev, inum, size, boff, pos, seen, gen;
+  int valid;
+};
+static struct e4_dcache e4_dcache[E4_DCACHE_SLOTS];
+static struct spinlock e4_dcache_lock;
+static uint e4_dircache_gen = 1;
+static int e4_dircache_ready;
+
+// Name lookup cache.  A lookup by name otherwise rescans every directory
+// block, which turns recursive walks (find/du) into O(N^2) disk reads.
+#define E4_LCACHE_SLOTS 64
+#define E4_LBLOCK_ENTS 192
+#define E4_LCACHE_MAX 50000
+struct e4_lentry {
+  uint ino;
+  uchar nl;
+  char name[DIRSIZ + 1];
+};
+struct e4_lblock {
+  struct e4_lblock *next;
+  uint n;
+  struct e4_lentry ent[E4_LBLOCK_ENTS];
+};
+struct e4_lcache {
+  uint dev, inum, size, gen;
+  struct e4_lblock *blocks;
+  uint count;
+  int valid;
+};
+static struct e4_lcache e4_lcache[E4_LCACHE_SLOTS];
+
+static void
+e4_dircache_init(void)
+{
+  if(!e4_dircache_ready){
+    initlock(&e4_dcache_lock, "e4dcache");
+    e4_dircache_ready = 1;
+  }
+}
+
+static void
+e4_dircache_changed(void)
+{
+  if(!e4_dircache_ready)
+    return;
+  acquire(&e4_dcache_lock);
+  e4_dircache_gen++;
+  release(&e4_dcache_lock);
+}
+
+static int
+e4_dircache_lookup(struct inode *ip, uint want, uint *boff, uint *pos,
+                   uint *seen)
+{
+  int i, found = 0;
+
+  if(!e4_dircache_ready)
+    return 0;
+  acquire(&e4_dcache_lock);
+  for(i = 0; i < E4_DCACHE_SLOTS; i++){
+    struct e4_dcache *d = &e4_dcache[i];
+
+    if(d->valid && d->dev == ip->dev && d->inum == ip->inum &&
+       d->gen == e4_dircache_gen && d->size == ip->size &&
+       want >= d->seen){
+      *boff = d->boff;
+      *pos = d->pos;
+      *seen = d->seen;
+      found = 1;
+      break;
+    }
+  }
+  release(&e4_dcache_lock);
+  return found;
+}
+
+static void
+e4_dircache_store(struct inode *ip, uint boff, uint pos, uint seen)
+{
+  int i, slot = -1, empty = -1;
+  struct e4_dcache *d;
+
+  if(!e4_dircache_ready)
+    return;
+  acquire(&e4_dcache_lock);
+  for(i = 0; i < E4_DCACHE_SLOTS; i++){
+    struct e4_dcache *cur = &e4_dcache[i];
+
+    if(cur->valid && cur->dev == ip->dev && cur->inum == ip->inum){
+      slot = i;
+      break;
+    }
+    if(!cur->valid && empty < 0)
+      empty = i;
+  }
+  if(slot < 0)
+    slot = empty >= 0 ? empty : (int)(ip->inum % E4_DCACHE_SLOTS);
+  d = &e4_dcache[slot];
+  d->dev = ip->dev;
+  d->inum = ip->inum;
+  d->size = ip->size;
+  d->boff = boff;
+  d->pos = pos;
+  d->seen = seen;
+  d->gen = e4_dircache_gen;
+  d->valid = 1;
+  release(&e4_dcache_lock);
+}
+
 static uint
 e4_min(uint a, uint b)
 {
@@ -701,6 +816,162 @@ bad:
   return 0;
 }
 
+static void
+e4_lcache_free(struct e4_lblock *b)
+{
+  while(b){
+    struct e4_lblock *next = b->next;
+
+    kfree(b);
+    b = next;
+  }
+}
+
+// Return 1 if found, 0 if a valid cache exists but the name is absent, and
+// -1 if there is no current cache for this directory.
+static int
+e4_lcache_try(struct inode *dp, char *name, uint *ino_out)
+{
+  struct e4_lcache *c;
+  struct e4_lblock *b;
+  int i, j, found = 0, have = 0;
+  uint alias = 0, want = e4_namelen(name);
+
+  acquire(&e4_dcache_lock);
+  for(i = 0; i < E4_LCACHE_SLOTS; i++){
+    c = &e4_lcache[i];
+    if(c->valid && c->dev == dp->dev && c->inum == dp->inum &&
+       c->gen == e4_dircache_gen && c->size == dp->size){
+      have = 1;
+      for(b = c->blocks; b && !found; b = b->next){
+        for(j = 0; j < (int)b->n; j++){
+          struct e4_lentry *e = &b->ent[j];
+
+          if(e->nl <= DIRSIZ){
+            if(e4_nameeq(name, e->name, e->nl)){
+              *ino_out = e->ino;
+              found = 1;
+              break;
+            }
+          } else if(alias == 0 && want == DIRSIZ &&
+                    memcmp(name, e->name, DIRSIZ) == 0){
+            alias = e->ino;
+          }
+        }
+      }
+      break;
+    }
+  }
+  release(&e4_dcache_lock);
+  if(!found && alias){
+    *ino_out = alias;
+    found = 1;
+  }
+  return found ? 1 : (have ? 0 : -1);
+}
+
+static struct e4_lblock *
+e4_lcache_build(struct inode *dp, uint *count_out)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  struct e4_lblock *head = 0, *cur = 0;
+  uchar *scratch;
+  uint boff, pos, bno, count = 0;
+  int fail = 0;
+
+  scratch = kalloc();
+  if(scratch == 0)
+    return 0;
+  for(boff = 0; boff < dp->size; boff += fs->block_size){
+    bno = e4_bmap(dp, boff / fs->block_size, scratch);
+    if(bno == 0)
+      continue;
+    if(block_read_bytes(fs->dev, bno * fs->block_size, scratch,
+                        fs->block_size) < 0){
+      fail = 1;
+      break;
+    }
+    for(pos = 0; pos < fs->block_size; ){
+      uint ino = e4_rd32(scratch, pos);
+      uint rec = e4_rd16(scratch, pos + 4);
+      uint nl = scratch[pos + 6];
+      struct e4_lentry *e;
+      uint clen;
+
+      if(rec < 8 || pos + rec > fs->block_size)
+        break;
+      if(ino != 0){
+        if(count >= E4_LCACHE_MAX){
+          fail = 1;
+          break;
+        }
+        if(cur == 0 || cur->n == E4_LBLOCK_ENTS){
+          struct e4_lblock *nb = kalloc();
+
+          if(nb == 0){
+            fail = 1;
+            break;
+          }
+          memset(nb, 0, sizeof(*nb));
+          if(head == 0)
+            head = nb;
+          else
+            cur->next = nb;
+          cur = nb;
+        }
+        e = &cur->ent[cur->n];
+        e->ino = ino;
+        e->nl = nl;
+        clen = nl > DIRSIZ ? DIRSIZ : nl;
+        memmove(e->name, scratch + pos + 8, clen);
+        e->name[clen] = 0;
+        cur->n++;
+        count++;
+      }
+      pos += rec;
+    }
+    if(fail)
+      break;
+  }
+  kfree(scratch);
+  if(fail){
+    e4_lcache_free(head);
+    return 0;
+  }
+  *count_out = count;
+  return head;
+}
+
+static void
+e4_lcache_install(struct inode *dp, struct e4_lblock *blocks, uint count)
+{
+  struct e4_lblock *old = 0;
+  int i, slot = -1, empty = -1;
+
+  acquire(&e4_dcache_lock);
+  for(i = 0; i < E4_LCACHE_SLOTS; i++){
+    if(e4_lcache[i].dev == dp->dev && e4_lcache[i].inum == dp->inum){
+      slot = i;
+      break;
+    }
+    if(!e4_lcache[i].valid && empty < 0)
+      empty = i;
+  }
+  if(slot < 0)
+    slot = empty >= 0 ? empty : (int)(dp->inum % E4_LCACHE_SLOTS);
+  old = e4_lcache[slot].blocks;
+  e4_lcache[slot].dev = dp->dev;
+  e4_lcache[slot].inum = dp->inum;
+  e4_lcache[slot].size = dp->size;
+  e4_lcache[slot].gen = e4_dircache_gen;
+  e4_lcache[slot].blocks = blocks;
+  e4_lcache[slot].count = count;
+  e4_lcache[slot].valid = 1;
+  release(&e4_dcache_lock);
+  if(old)
+    e4_lcache_free(old);
+}
+
 static struct inode *
 e4_lookup(struct inode *dp, char *name)
 {
@@ -709,9 +980,26 @@ e4_lookup(struct inode *dp, char *name)
   struct inode *ret = 0;
   uint alias = 0, boff, pos;
   int want = e4_namelen(name);
+  struct e4_lblock *blocks;
+  uint lcount, ino;
+  int c;
 
   if(dp->type != T_DIR)
     return 0;
+  c = e4_lcache_try(dp, name, &ino);
+  if(c == 1)
+    return e4_iget(dp->mnt, ino);
+  if(c == 0)
+    return 0;
+  blocks = e4_lcache_build(dp, &lcount);
+  if(blocks != 0){
+    e4_lcache_install(dp, blocks, lcount);
+    c = e4_lcache_try(dp, name, &ino);
+    if(c == 1)
+      return e4_iget(dp->mnt, ino);
+    if(c == 0)
+      return 0;
+  }
   scratch = kalloc();
   if(scratch == 0)
     return 0;
@@ -869,6 +1157,7 @@ e4_dir_remove(struct inode *dp, char *name)
   uchar *scratch;
   uint ino, bno, pos;
 
+  e4_dircache_changed();
   if(e4_dir_find(dp, name, &ino, &bno, &pos) < 0)
     return -1;
   scratch = kalloc();
@@ -898,6 +1187,7 @@ e4_dir_add(struct inode *dp, char *name, uint ino, uint ftype)
   uint need = e4_align4(8 + nl);
   uint boff, pos, bno, lblock;
 
+  e4_dircache_changed();
   if(dp->type != T_DIR || nl == 0)
     return -1;
   blk = kalloc();
@@ -1152,6 +1442,7 @@ e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
   struct dirent xde;
   uchar *scratch;
   uint tot, m, bno, want, seen, pos, boff;
+  uint start_boff, start_pos, start_seen;
 
   if(ip->type == T_DIR){
     if(n < sizeof(xde) || off % sizeof(xde) != 0)
@@ -1160,8 +1451,14 @@ e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
     if(scratch == 0)
       return -1;
     want = off / sizeof(xde);
-    seen = 0;
-    for(boff = 0; boff < ip->size; boff += fs->block_size){
+    if(!e4_dircache_lookup(ip, want, &start_boff, &start_pos, &start_seen) ||
+       start_boff >= ip->size || start_pos > fs->block_size){
+      start_boff = 0;
+      start_pos = 0;
+      start_seen = 0;
+    }
+    seen = start_seen;
+    for(boff = start_boff; boff < ip->size; boff += fs->block_size){
       bno = e4_bmap(ip, boff / fs->block_size, scratch);
       if(bno == 0)
         continue;
@@ -1170,14 +1467,14 @@ e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
         kfree(scratch);
         return -1;
       }
-      for(pos = 0; pos < fs->block_size; ){
+      for(pos = boff == start_boff ? start_pos : 0; pos < fs->block_size; ){
         uint ino = e4_rd32(scratch, pos);
         uint rec = e4_rd16(scratch, pos + 4);
         uint nl = scratch[pos + 6];
         if(rec < 8 || pos + rec > fs->block_size)
           break;
         if(ino != 0){
-          if(seen++ == want){
+          if(seen == want){
             memset(&xde, 0, sizeof(xde));
             xde.inum = ino;
             if(nl > DIRSIZ)
@@ -1188,9 +1485,11 @@ e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
               kfree(scratch);
               return -1;
             }
+            e4_dircache_store(ip, boff, pos + rec, want + 1);
             kfree(scratch);
             return sizeof(xde);
           }
+          seen++;
         }
         pos += rec;
       }
@@ -1319,6 +1618,7 @@ e4_mount(struct mount *mnt)
   uchar sb[1024];
   uint block_size, inode_size, desc_size;
 
+  e4_dircache_init();
   if(ext4fs.used)
     return -1;
   if(block_read_bytes(mnt->dev, EXT4_SUPER_OFFSET, sb, sizeof(sb)) < 0)

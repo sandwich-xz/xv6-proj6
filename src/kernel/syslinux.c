@@ -846,7 +846,7 @@ sys_linux(uint64 num)
         begin_op();
         if ((ip = namei(path)) == 0) {
           end_op();
-          return -1;
+          return -2; // -ENOENT: callers such as cp need to try O_CREAT
         }
         ilock(ip);
         type = ip->type;
@@ -925,7 +925,7 @@ sys_linux(uint64 num)
       begin_op();
       if((ip = namei(path)) == 0){
         end_op();
-        return -1;
+        return -2;
       }
       ilock(ip);
       type = ip->type;
@@ -1487,7 +1487,7 @@ sys_linux(uint64 num)
     char path[MAXPATH];
     if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
       return -1;
-    return namei(path) ? 0 : -1;
+    return namei(path) ? 0 : -2;
   }
   case L_utimensat: // 88：时间戳直接认
   case L_syslog:    // 103：dmesg 拿不到缓冲，返回 0 条

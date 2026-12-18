@@ -166,13 +166,14 @@ kerneltrap()
 void
 clockintr()
 {
-  // OpenSBI may boot on any hart; count ticks on whichever hart takes
-  // timer interrupts so wall-clock time advances under -smp.
-  acquire(&tickslock);
-  ticks++;
-  wakeup(&ticks);
-  release(&tickslock);
+  // Only the boot hart advances the global wall-clock tick.  All harts still
+  // receive timer interrupts for preemption, but counting every hart would
+  // make ticks run NCPU times too fast under -smp.
   if(cpuid() == boot_hart){
+    acquire(&tickslock);
+    ticks++;
+    wakeup(&ticks);
+    release(&tickslock);
     net_loopback_poll();
     tcp_timer();
   }
