@@ -69,12 +69,12 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
-  } else if((r_scause() == 15 || r_scause() == 13) &&
+  } else if((r_scause() == 15 || r_scause() == 13 || r_scause() == 12) &&
             vmfault(p->pagetable, r_stval(), (r_scause() == 13)? 1 : 0) != 0) {
     // page fault on lazily-allocated page
   } else {
     printf("usertrap(): unexpected scause 0x%lx pid=%d\n", r_scause(), p->pid);
-    printf("            sepc=0x%lx stval=0x%lx sp=0x%lx a0=0x%lx gp=0x%lx tp=0x%lx\n", r_sepc(), r_stval(), p->trapframe->sp, p->trapframe->a0, p->trapframe->gp, p->trapframe->tp);
+    printf("            sepc=0x%lx stval=0x%lx sp=0x%lx a0=0x%lx sz=0x%lx\n", r_sepc(), r_stval(), p->trapframe->sp, p->trapframe->a0, p->sz);
     setkilled(p);
   }
 
@@ -114,7 +114,7 @@ prepare_return(void)
   // set up trapframe values that uservec will need when
   // the process next traps into the kernel.
   p->trapframe->kernel_satp = r_satp();         // kernel page table
-  p->trapframe->kernel_sp = p->kstack + PGSIZE; // process's kernel stack
+  p->trapframe->kernel_sp = p->kstack + KSTACKSIZE; // process's kernel stack
   p->trapframe->kernel_trap = (uint64)usertrap;
   p->trapframe->kernel_hartid = r_tp();         // hartid for cpuid()
 

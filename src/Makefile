@@ -258,7 +258,9 @@ UPROGS=\
 	$U/_dorphan\
 
 EXT2IMG = ext2.img
-EXT2_BLOCKS = 4096
+BB ?= $(HOME)/oscomp/tools/busybox-1.36.1/busybox
+SHTEST ?= ../tests/shtest.sh
+EXT2_BLOCKS = 8192
 FAT32IMG = fat32.img
 
 $(EXT2IMG): hello.c user/static-hello-linux user/asm-hello-linux $K/param.h
@@ -271,6 +273,8 @@ $(EXT2IMG): hello.c user/static-hello-linux user/asm-hello-linux $K/param.h
 	debugfs -w -R "write user/static-hello-linux hello" $(EXT2IMG)
 	debugfs -w -R "write user/asm-hello-linux asmhello" $(EXT2IMG)
 	debugfs -w -R "write hello.c verylongfilename.txt" $(EXT2IMG)
+	@if [ -x "$(BB)" ]; then debugfs -w -R "write $(BB) busybox" $(EXT2IMG); fi
+	@if [ -f "$(SHTEST)" ]; then debugfs -w -R "write $(SHTEST) t1.sh" $(EXT2IMG); fi
 	dd if=/dev/zero bs=1024 count=1024 of=hostbig.bin 2>/dev/null
 	debugfs -w -R "write hostbig.bin hostbig.bin" $(EXT2IMG)
 	rm -f hostbig.bin

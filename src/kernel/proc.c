@@ -38,10 +38,12 @@ proc_mapstacks(pagetable_t kpgtbl)
   
   for(p = proc; p < &proc[NPROC]; p++) {
     char *pa = kalloc();
-    if(pa == 0)
+    char *pa2 = kalloc();
+    if(pa == 0 || pa2 == 0)
       panic("kalloc");
     uint64 va = KSTACK((int) (p - proc));
     kvmmap(kpgtbl, va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
+    kvmmap(kpgtbl, va + PGSIZE, (uint64)pa2, PGSIZE, PTE_R | PTE_W);
   }
 }
 
@@ -146,7 +148,7 @@ found:
   // which returns to user space.
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
-  p->context.sp = p->kstack + PGSIZE;
+  p->context.sp = p->kstack + KSTACKSIZE;
 
   return p;
 }
@@ -245,7 +247,9 @@ userinit(void)
   p = allocproc();
   initproc = p;
   
+  memset(p->fdcloexec, 0, sizeof(p->fdcloexec));
   p->cwd = namei("/");
+  safestrcpy(p->cwdpath, "/", MAXPATH);
 
   p->state = RUNNABLE;
 
@@ -294,6 +298,20 @@ kfork(void)
   }
   np->sz = p->sz;
 
+  // 解释器（ld.so）映射在 p->sz 之外，fork 时也要拷过去，否则子进程跑到
+  // ld.so 的私有数据（如 link_map）时会取不到页而崩（netperf 的 fork 出来的
+  // 子进程就是这样挂在 sepc 位于 libc、stval=0x300220f0）。
+  if(p->interp_size){
+    if(uvmcopy_range(p->pagetable, np->pagetable, p->interp_base,
+                     p->interp_base + p->interp_size) < 0){
+      freeproc(np);
+      release(&np->lock);
+      return -1;
+    }
+    np->interp_base = p->interp_base;
+    np->interp_size = p->interp_size;
+  }
+
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
 
@@ -304,7 +322,9 @@ kfork(void)
   for(i = 0; i < NOFILE; i++)
     if(p->ofile[i])
       np->ofile[i] = filedup(p->ofile[i]);
+  memmove(np->fdcloexec, p->fdcloexec, sizeof(p->fdcloexec));
   np->cwd = idup(p->cwd);
+  safestrcpy(np->cwdpath, p->cwdpath, MAXPATH);
 
   safestrcpy(np->name, p->name, sizeof(p->name));
   np->is_linux = p->is_linux;

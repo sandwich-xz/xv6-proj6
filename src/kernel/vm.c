@@ -165,8 +165,16 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   for(;;){
     if((pte = walk(pagetable, a, 1)) == 0)
       return -1;
-    if(*pte & PTE_V)
-      panic("mappages: remap");
+    if(*pte & PTE_V){
+      // Linux 兼容层里 ld.so/brk 会重复映射同一页（例如堆区扩展覆盖已有
+      // 映射），这里就地更新权限而不是 panic。
+      *pte = PA2PTE(pa) | perm | PTE_V;
+      if(a == last)
+        break;
+      a += PGSIZE;
+      pa += PGSIZE;
+      continue;
+    }
     *pte = PA2PTE(pa) | perm | PTE_V;
     if(a == last)
       break;
@@ -296,6 +304,37 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
+// 拷贝 [start, end) 区间的页（解释器映射在 p->sz 之外，fork 时必须单独拷）。
+int
+uvmcopy_range(pagetable_t old, pagetable_t new, uint64 start, uint64 end)
+{
+  pte_t *pte;
+  uint64 pa, i;
+  uint flags;
+  char *mem;
+
+  for(i = start; i < end; i += PGSIZE){
+    if((pte = walk(old, i, 0)) == 0)
+      continue;
+    if((*pte & PTE_V) == 0)
+      continue;
+    pa = PTE2PA(*pte);
+    flags = PTE_FLAGS(*pte);
+    if((mem = kalloc()) == 0)
+      goto err;
+    memmove(mem, (char*)pa, PGSIZE);
+    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
+      kfree(mem);
+      goto err;
+    }
+  }
+  return 0;
+
+ err:
+  uvmunmap(new, start, (i - start) / PGSIZE, 1);
+  return -1;
+}
+
 int
 uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
@@ -462,13 +501,28 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
     return 0;
   va = PGROUNDDOWN(va);
   if(ismapped(pagetable, va)) {
+    // 已映射但不是写权限：把它升级成可写（Linux 程序常把 .data/.bss 混在
+    // 只读段页里，写进去就会 store page fault）。
+    pte_t *pte;
+    if((pte = walk(pagetable, va, 0)) != 0 && (*pte & PTE_V)){
+      uint64 fl = PTE_U | PTE_R | PTE_X;
+      if(!read)
+        fl |= PTE_W;
+      if((*pte & fl) != fl){
+        *pte |= fl;          // 补权限而不是报错
+        return PTE2PA(*pte);
+      }
+    }
     return 0;
   }
   mem = (uint64) kalloc();
-  if(mem == 0)
+  if(mem == 0){
+    printf("vmfault: kalloc failed va=0x%lx sz=0x%lx\n", va, p->sz);
     return 0;
+  }
   memset((void *) mem, 0, PGSIZE);
-  if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R) != 0) {
+  if (mappages(p->pagetable, va, PGSIZE, mem, PTE_W|PTE_U|PTE_R|PTE_X) != 0) {
+    printf("vmfault: mappages failed va=0x%lx sz=0x%lx\n", va, p->sz);
     kfree((void *)mem);
     return 0;
   }

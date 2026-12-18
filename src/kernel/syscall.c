@@ -159,11 +159,18 @@ syscall(void)
   num = p->trapframe->a7;
   if(p->is_linux) {
     uint64 rr = sys_linux((uint64)num);
-    p->trapframe->a0 = rr;
+    if((uint64)num == 221 && (long)rr >= 0)
+      p->trapframe->a0 = 0;   // execve 成功：不带回 argc
+    else
+      p->trapframe->a0 = rr;
     return;
   }
   if(num >= 56) {
-    p->trapframe->a0 = sys_linux((uint64)num);
+    uint64 rr = sys_linux((uint64)num);
+    if(num == 221 && (long)rr >= 0)
+      p->trapframe->a0 = 0;   // execve 成功：_start 不应看到 argc
+    else
+      p->trapframe->a0 = rr;
     return;
   }
   if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {

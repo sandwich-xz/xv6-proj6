@@ -14,6 +14,7 @@
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
+#include "proc.h"
 #include "virtio.h"
 
 #ifdef ARCH_LOONGARCH
@@ -444,6 +445,7 @@ virtio_disk_rw(struct buf *b, int write)
 
   virtio_notify(0); // value is queue number
 
+#ifdef ARCH_LOONGARCH
   // 快速路径：DMA 通常几微秒就完成。LoongArch 上块设备完成中断没有真正接上，
   // 只靠看门狗会让每个块读白等一个 tick（启动/动态链接因此慢十几秒）。
   // 这里先自旋等 used 环推进，完成就直接走与中断相同的处理。
@@ -457,6 +459,7 @@ virtio_disk_rw(struct buf *b, int write)
     acquire(&disk.vdisk_lock);
   }
 
+#endif
   // Wait for virtio_disk_intr() to say request has finished.
   while(b->disk == 1) {
     sleep(b, &disk.vdisk_lock);

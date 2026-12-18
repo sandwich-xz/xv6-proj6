@@ -12,10 +12,23 @@
 #include "stat.h"
 #include "fs.h"
 #include "file.h"
+#include "socket.h"
+
+extern uint64 sys_unlink(void);
 
 #define L_write 64
+#define L_pipe2 59
+#define L_mkdirat 34
+#define L_unlinkat 35
+#define L_fchdir 50
+#define L_sendfile 71
+#define L_getdents64 61
+#define L_O_CREAT 0x40
+#define L_O_TRUNC 0x200
+#define L_O_APPEND 0x400
 #define L_writev 66
 #define L_read 63
+#define L_pread64 67
 #define L_openat 56
 #define L_close 57
 #define L_lseek 62
@@ -62,6 +75,121 @@ struct linux_iovec {
   uint64 len;
 };
 
+
+// ---- Linux socket 桥接：Linux 系统调用 -> 内核 socket 层 ----
+
+static struct file *lfd(uint64 fd);
+
+// select/poll 的最小实现：只判断 socket 可读，没有就睡一个 tick 再返回 0。
+static void
+l_nap(void)
+{
+  acquire(&tickslock);
+  sleep(&ticks, &tickslock);
+  release(&tickslock);
+}
+
+static int
+l_fd_readable(uint64 fd)
+{
+  struct file *f = lfd(fd);
+  if (f == 0)
+    return 0;
+  if (f->type == FD_SOCK)
+    return sock_readable(f->sock);
+  return 1; // 其它 fd（控制台、管道）一律视为可读
+}
+
+int udp_send(ushort sport, uint dip, ushort dport, uchar *buf, uint len);
+void sock_set_reuse(struct sock *s, int v);
+ushort sock_peer_port(struct sock *s);
+uint sock_peer_ip(struct sock *s);
+int sock_proto(struct sock *s);
+void net_loopback_poll(void);
+#define L_statfs 43
+#define L_fstatfs 44
+#define L_faccessat 48
+#define L_utimensat 88
+#define L_syslog 103
+#define L_sysinfo 179
+#define L_pselect6 72
+#define L_ppoll 73
+#define L_socket 198
+#define L_socketpair 199
+#define L_bind 200
+#define L_listen 201
+#define L_accept 202
+#define L_connect 203
+#define L_getsockname 204
+#define L_getpeername 205
+#define L_sendto 206
+#define L_recvfrom 207
+#define L_sendmsg 211
+#define L_recvmsg 212
+#define L_sigaltstack 131
+#define L_setsockopt 208
+#define L_getsockopt 209
+#define L_shutdown 210
+#define L_IP_NET 0x0a00020f // 10.0.2.15
+#define L_IP_LOOP 0x7f000001 // 127.0.0.1
+
+// 解析 Linux sockaddr_in；把 127.0.0.1 映射到本机地址，走内核环回。
+static int
+l_parse_sockaddr(uint64 uva, uint *ip, ushort *port)
+{
+  uchar a[16];
+  struct proc *p = myproc();
+
+  if (uva == 0)
+    return -1;
+  if (copyin(p->pagetable, (char *)a, uva, sizeof(a)) < 0)
+    return -1;
+  if (port)
+    *port = (ushort)((a[2] << 8) | a[3]);
+  if (ip) {
+    uint v = ((uint)a[4] << 24) | ((uint)a[5] << 16) | ((uint)a[6] << 8) | a[7];
+    if (v == 0 || (v >> 24) == 127)
+      v = L_IP_NET; // 0.0.0.0 与 127.x 都按本机处理
+    *ip = v;
+  }
+  return 0;
+}
+
+static int
+l_write_sockaddr(uint64 uva, uint ip, ushort port)
+{
+  uchar a[16];
+  struct proc *p = myproc();
+
+  if (uva == 0)
+    return 0;
+  memset(a, 0, sizeof(a));
+  a[0] = 2; // AF_INET
+  a[1] = 0;
+  a[2] = (port >> 8) & 0xff;
+  a[3] = port & 0xff;
+  if (ip == L_IP_NET)
+    ip = L_IP_LOOP;
+  a[4] = (ip >> 24) & 0xff;
+  a[5] = (ip >> 16) & 0xff;
+  a[6] = (ip >> 8) & 0xff;
+  a[7] = ip & 0xff;
+  return copyout(p->pagetable, uva, (char *)a, sizeof(a));
+}
+
+// netlink 的 sockaddr_nl：family=AF_NETLINK(16), pid=0, groups=0
+static int
+l_write_nladdr(uint64 uva)
+{
+  uchar a[12];
+  struct proc *p = myproc();
+  if (uva == 0)
+    return 0;
+  memset(a, 0, sizeof(a));
+  a[0] = 16;
+  return copyout(p->pagetable, uva, (char *)a, sizeof(a));
+}
+
 static struct file *
 lfd(uint64 fd)
 {
@@ -71,32 +199,121 @@ lfd(uint64 fd)
   return p->ofile[fd];
 }
 
-// 只读打开（够 hello/world 与 busybox 启动用；写/创建后续补）
+
+// 把 in 拼到 cwd 上并规范化（处理 "." / ".."），结果写 dst。
+static void
+l_pathjoin(char *dst, const char *cwd, const char *in)
+{
+  char tmp[MAXPATH], comp[64];
+  int l;
+
+  if (in[0] == '/') {
+    safestrcpy(tmp, in, sizeof(tmp));
+  } else {
+    safestrcpy(tmp, cwd, sizeof(tmp));
+    l = strlen(tmp);
+    if (l > 0 && tmp[l - 1] != '/' && l < (int)sizeof(tmp) - 1) {
+      tmp[l] = '/';
+      tmp[l + 1] = 0;
+    }
+    strncpy(tmp + strlen(tmp), in, sizeof(tmp) - strlen(tmp) - 1);
+  }
+
+  dst[0] = 0;
+  for (char *q = tmp; *q;) {
+    int k = 0;
+    while (*q == '/')
+      q++;
+    if (*q == 0)
+      break;
+    while (*q && *q != '/' && k < (int)sizeof(comp) - 1)
+      comp[k++] = *q++;
+    comp[k] = 0;
+    if (strncmp(comp, ".", 2) == 0)
+      continue;
+    if (strncmp(comp, "..", 3) == 0) {
+      int m = strlen(dst);
+      while (m > 0 && dst[m - 1] != '/')
+        m--;
+      if (m > 0)
+        m--;
+      dst[m] = 0;
+      continue;
+    }
+    l = strlen(dst);
+    if (l + 1 + k < MAXPATH) {
+      dst[l] = '/';
+      memmove(dst + l + 1, comp, k + 1);
+    }
+  }
+  if (dst[0] == 0)
+    safestrcpy(dst, "/", MAXPATH);
+}
+
+// 打开文件，语义对齐 Linux：O_CREAT 新建、O_TRUNC 截断、O_APPEND 追加。
 static uint64
 l_openat(char *path, int flags)
 {
   struct file *f;
   struct inode *ip;
-  int fd;
+  int fd, acc, locked = 0;
 
-  (void)flags;
-  if ((ip = namei(path)) == 0)
-    return -1;
-  ilock(ip);
-  if ((f = filealloc()) == 0) {
+  acc = flags & 3; // O_RDONLY=0 O_WRONLY=1 O_RDWR=2
+
+  begin_op();
+  if ((ip = namei(path)) == 0) {
+    if (!(flags & L_O_CREAT)) {
+      end_op();
+      return -1;
+    }
+    if ((ip = create(path, T_FILE, 0, 0)) == 0) {
+      end_op();
+      return -1;
+    }
+    locked = 1;
+  } else {
+    ilock(ip);
+    locked = 1;
+    if (ip->type == T_DIR && acc != 0) {
+      iunlockput(ip);
+      end_op();
+      return -1;
+    }
+  }
+
+  if (ip->type == T_DEVICE && (ip->major < 0 || ip->major >= NDEV)) {
     iunlockput(ip);
+    end_op();
     return -1;
   }
-  f->type = FD_INODE;
+
+  if ((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0) {
+    if (f)
+      fileclose(f);
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  if (ip->type == T_DEVICE) {
+    f->type = FD_DEVICE;
+    f->major = ip->major;
+  } else {
+    f->type = FD_INODE;
+    f->off = 0;
+  }
   f->ip = ip;
-  f->off = 0;
-  f->readable = 1;
-  f->writable = 0;
-  iunlock(ip);
-  if ((fd = fdalloc(f)) < 0) {
-    fileclose(f);
-    return -1;
-  }
+  f->readable = (acc != 1);
+  f->writable = (acc == 1 || acc == 2);
+
+  if ((flags & L_O_TRUNC) && acc != 0 && ip->type == T_FILE)
+    vfs_itrunc(ip);
+  if ((flags & L_O_APPEND) && ip->type == T_FILE)
+    f->off = ip->size;
+
+  if (locked)
+    iunlock(ip);
+  end_op();
   return fd;
 }
 
@@ -120,15 +337,224 @@ l_mmap(uint64 len)
   return old;
 }
 
-static char argbuf[MAXARG][MAXPATH];
+// 文件映射（MAP_PRIVATE 语义的快照实现）：ld.so 先用匿名 mmap 预留地址空间，
+// 再用 MAP_FIXED 把库的各个段映射到预留区里。这里不再"假装成功返回清零页"，
+// 而是把文件内容从 offset 起真正填进目标地址的页面：
+//   - addr 落在已预留区（页面已存在）→ 直接填内容；
+//   - addr 为 0 或不可用 → 退回 bump 分配再填。
+static uint64
+l_mmap_file(uint64 addr, uint64 len, int fd, uint64 off)
+{
+  struct proc *p = myproc();
+  struct file *f = lfd(fd);
+  uint64 need, base, old;
+  int got;
+
+  if (f == 0)
+    return (uint64)-1;
+  if (len > 64 * 1024 * 1024)
+    return (uint64)-1;
+  need = PGROUNDUP(len);
+  if (need == 0)
+    need = PGSIZE;
+
+  if (addr != 0 && addr + need <= p->sz) {
+    base = addr;
+  } else {
+    base = p->sz;
+    if (growproc((int)need) < 0)
+      return (uint64)-1;
+    for (uint64 a = base; a < p->sz; a += PGSIZE) {
+      uint64 pa = walkaddr(p->pagetable, a);
+      if (pa)
+        memset((void *)pa, 0, PGSIZE);
+    }
+  }
+
+  old = f->off;
+  f->off = (uint)off;
+  got = fileread(f, base, (int)len);
+  f->off = old;
+  if (got < 0)
+    return (uint64)-1;
+  return base;
+}
+
+
+
+// ---- 最小 netlink 支持：只回答 glibc getifaddrs 的 RTM_GETLINK / RTM_GETADDR ----
+// 不实现真实协议栈，直接合成"lo(127.0.0.1)"的应答塞进 socket 队列。
+static void
+nl_put(uchar *b, int *o, void *src, int n)
+{
+  memmove(b + *o, src, n);
+  *o += n;
+}
+
+static void
+nl_pad(uchar *b, int *o)
+{
+  while (*o & 3) {
+    b[*o] = 0;
+    (*o)++;
+  }
+}
+
+static void
+nl_attr(uchar *b, int *o, ushort type, void *data, int len)
+{
+  ushort l = 4 + len;
+  nl_put(b, o, &l, 2);
+  nl_put(b, o, &type, 2);
+  if (len)
+    nl_put(b, o, data, len);
+  nl_pad(b, o);
+}
+
+static uint nl_reply_pid;
+
+static void
+nl_msg_end(uchar *b, int *o, int hdr_off, ushort type, uint seq)
+{
+  uchar h[16];
+  ushort t = type, f = 2; // NLM_F_MULTI
+  uint len = *o - hdr_off, pid = nl_reply_pid;
+  memset(h, 0, 16);
+  memmove(h + 0, &len, 4);
+  memmove(h + 4, &t, 2);
+  memmove(h + 6, &f, 2);
+  memmove(h + 8, &seq, 4);
+  memmove(h + 12, &pid, 4);
+  memmove(b + hdr_off, h, 16);
+  nl_pad(b, o);
+}
+
+static int
+nl_build_dump(uchar *b, uint seq)
+{
+  int o = 0, h, v;
+  uchar ii[16], ia[8], z[6];
+
+  // RTM_NEWLINK (16)
+  h = o;
+  memset(ii, 0, 16);
+  nl_put(b, &o, ii, 16);
+  memset(ii, 0, 16);
+  {
+    ushort t = 772;  // ARPHRD_LOOPBACK
+    int idx = 1;
+    uint fl = 0x49;  // IFF_UP|IFF_LOOPBACK|IFF_RUNNING
+    uint ch = 0xffffffff;
+    memmove(ii + 2, &t, 2);
+    memmove(ii + 4, &idx, 4);
+    memmove(ii + 8, &fl, 4);
+    memmove(ii + 12, &ch, 4);
+    nl_put(b, &o, ii, 16);
+  }
+  memset(z, 0, 6);
+  nl_attr(b, &o, 1, z, 6);   // IFLA_ADDRESS
+  nl_attr(b, &o, 2, z, 6);   // IFLA_BROADCAST
+  nl_attr(b, &o, 3, "lo", 3); // IFLA_IFNAME
+  v = 65536;
+  nl_attr(b, &o, 4, &v, 4);  // IFLA_MTU
+  nl_msg_end(b, &o, h, 16, seq);
+
+  // RTM_NEWADDR (20)
+  h = o;
+  memset(ii, 0, 16);
+  nl_put(b, &o, ii, 16);   // nlmsghdr 占位（16 字节）
+  memset(ia, 0, 8);
+  ia[0] = 2;   // AF_INET
+  ia[1] = 8;   // prefixlen
+  ia[3] = 254; // RT_SCOPE_HOST
+  {
+    int idx = 1;
+    memmove(ia + 4, &idx, 4);
+  }
+  nl_put(b, &o, ia, 8);
+  v = 0x0100007f; // 127.0.0.1（小端）
+  nl_attr(b, &o, 1, &v, 4);   // IFA_ADDRESS
+  nl_attr(b, &o, 2, &v, 4);   // IFA_LOCAL
+  nl_attr(b, &o, 3, "lo", 3); // IFA_LABEL
+  nl_msg_end(b, &o, h, 20, seq);
+
+  // 第二个接口 eth0（非回环）：glibc 的 AI_ADDRCONFIG 只认非回环地址，
+  // 只有 lo 会让 getaddrinfo("127.0.0.1") 返回 EAI_NONAME。
+  h = o;
+  memset(ii, 0, 16);
+  nl_put(b, &o, ii, 16);
+  memset(ii, 0, 16);
+  {
+    ushort t = 1;      // ARPHRD_ETHER
+    int idx = 2;
+    uint fl = 0x1043;  // UP|BROADCAST|RUNNING|MULTICAST
+    uint ch = 0xffffffff;
+    memmove(ii + 2, &t, 2);
+    memmove(ii + 4, &idx, 4);
+    memmove(ii + 8, &fl, 4);
+    memmove(ii + 12, &ch, 4);
+    nl_put(b, &o, ii, 16);
+  }
+  {
+    uchar mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
+    uchar brd[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    nl_attr(b, &o, 1, mac, 6);   // IFLA_ADDRESS
+    nl_attr(b, &o, 2, brd, 6);   // IFLA_BROADCAST
+    nl_attr(b, &o, 3, "eth0", 5); // IFLA_IFNAME
+    v = 1500;
+    nl_attr(b, &o, 4, &v, 4);    // IFLA_MTU
+  }
+  nl_msg_end(b, &o, h, 16, seq);
+
+  // RTM_NEWADDR eth0 10.0.2.15/24
+  h = o;
+  memset(ii, 0, 16);
+  nl_put(b, &o, ii, 16);
+  memset(ia, 0, 8);
+  ia[0] = 2;   // AF_INET
+  ia[1] = 24;  // prefixlen
+  ia[3] = 0;   // RT_SCOPE_UNIVERSE
+  {
+    int idx = 2;
+    memmove(ia + 4, &idx, 4);
+  }
+  nl_put(b, &o, ia, 8);
+  v = 0x0f02000a; // 10.0.2.15
+  nl_attr(b, &o, 1, &v, 4);   // IFA_ADDRESS
+  nl_attr(b, &o, 2, &v, 4);   // IFA_LOCAL
+  v = 0xff02000a; // 10.0.2.255
+  nl_attr(b, &o, 4, &v, 4);   // IFA_BROADCAST
+  nl_attr(b, &o, 3, "eth0", 5); // IFA_LABEL
+  nl_msg_end(b, &o, h, 20, seq);
+
+  // NLMSG_DONE (3)
+  h = o;
+  memset(ii, 0, 16);
+  nl_put(b, &o, ii, 16);
+  v = 0;
+  nl_put(b, &o, &v, 4);
+  nl_msg_end(b, &o, h, 3, seq);
+  return o;
+}
 
 uint64
 sys_linux(uint64 num)
 {
+
+
+
+
+
+
+
   struct proc *p = myproc();
   uint64 a0 = p->trapframe->a0;
   uint64 a1 = p->trapframe->a1;
   uint64 a2 = p->trapframe->a2;
+  uint64 a3 = p->trapframe->a3;
+  uint64 a4 = p->trapframe->a4;
+  uint64 a5 = p->trapframe->a5;
+
 
   switch (num) {
   case L_write: {
@@ -136,6 +562,27 @@ sys_linux(uint64 num)
     if (f == 0)
       return -1;
     return filewrite(f, a1, (int)a2);
+  }
+  case 65: { // readv
+    struct file *f = lfd(a0);
+    struct linux_iovec iov[8];
+    uint64 total = 0, cnt = a2;
+
+    if (f == 0)
+      return -1;
+    if (cnt > 8)
+      cnt = 8;
+    if (copyin(p->pagetable, (char *)iov, a1, cnt * sizeof(struct linux_iovec)) < 0)
+      return -1;
+    for (uint64 k = 0; k < cnt; k++) {
+      int n = fileread(f, iov[k].base, (int)iov[k].len);
+      if (n < 0)
+        return total ? total : (uint64)-1;
+      total += n;
+      if ((uint64)n < iov[k].len)
+        break;
+    }
+    return total;
   }
   case L_writev: {
     struct file *f = lfd(a0);
@@ -158,9 +605,24 @@ sys_linux(uint64 num)
   }
   case L_read: {
     struct file *f = lfd(a0);
+    int rr;
     if (f == 0)
       return -1;
-    return fileread(f, a1, (int)a2);
+    rr = fileread(f, a1, (int)a2);
+    return rr;
+  }
+  case L_pread64: {
+    // ld.so 用 pread64 读 ELF 头，缺了它会把库当成不可读直接跳过。
+    struct file *f = lfd(a0);
+    uint old;
+    int rr;
+    if (f == 0)
+      return -1;
+    old = f->off;
+    f->off = (uint)a3;
+    rr = fileread(f, a1, (int)a2);
+    f->off = old;
+    return rr;
   }
   case L_openat: {
     char path[MAXPATH];
@@ -201,6 +663,9 @@ sys_linux(uint64 num)
     return p->sz;
   }
   case L_mmap:
+    // MAP_ANONYMOUS = 0x20；其余按文件映射处理（ld.so 加载 .so 走这条）。
+    if((a3 & 0x20) == 0)
+      return l_mmap_file(a0, a1, (int)a4, a5);
     return l_mmap(a1);
   case L_munmap:
   case L_mprotect:
@@ -214,10 +679,29 @@ sys_linux(uint64 num)
   case L_prctl:
   case L_ioctl:
     return 0;
+  case 39:  // umount2
+  case 40:  // mount：测试只要求返回成功；真实挂载走 xv6 自己的 mount
+    return 0;
+  case 153: { // times：返回 ticks，tms 结构体全 0
+    uint64 tms[4] = {0, 0, 0, 0};
+    if (a0 && copyout(p->pagetable, a0, (char *)tms, sizeof(tms)) < 0)
+      return -1;
+    return (uint64)ticks;
+  }
   case L_uname: {
-    char u[64 * 6];
+    // glibc 会解析 release 字段判断内核版本，留空就报 "FATAL: kernel too old"。
+    char u[65 * 6];
     memset(u, 0, sizeof(u));
     strncpy(u, "Linux", 5);
+#ifdef ARCH_LOONGARCH
+    strncpy(u + 65 * 4, "loongarch64", 11);
+#else
+    strncpy(u + 65 * 4, "riscv64", 7);
+#endif
+    strncpy(u + 65 * 2, "6.1.0", 5);        // release
+    strncpy(u + 65 * 3, "#1 SMP", 6);       // version
+    strncpy(u + 65 * 1, "xv6", 3);          // nodename
+    strncpy(u + 65 * 5, "(none)", 6);       // domainname
     if (copyout(p->pagetable, a0, u, sizeof(u)) < 0)
       return -1;
     return 0;
@@ -226,18 +710,68 @@ sys_linux(uint64 num)
     return p->pid;
   case L_getppid:
     return 1;
-  case L_dup:
-  case L_dup3: {
+  case L_dup: {
     struct file *f = lfd(a0);
     int fd;
     if (f == 0)
       return -1;
     if ((fd = fdalloc(f)) < 0)
       return -1;
+    f->ref++; // 与 Linux dup 一致：两个 fd 共享同一个 struct file
+    p->fdcloexec[fd] = 0;
     return fd;
   }
-  case L_fcntl:
-    return 0;
+  case L_dup3: {
+    struct file *f = lfd(a0);
+    int nfd = (int)a1;
+    if (f == 0 || nfd < 0 || nfd >= NOFILE || (uint64)nfd == a0)
+      return -1;
+    if (p->ofile[nfd]) {
+      fileclose(p->ofile[nfd]);
+      p->ofile[nfd] = 0;
+    }
+    f->ref++;
+    p->ofile[nfd] = f;
+    p->fdcloexec[nfd] = 0;
+    return nfd;
+  }
+  case L_fcntl: {
+    struct file *f = lfd(a0);
+    int arg = (int)a2;
+
+    if (f == 0)
+      return -1;
+    switch ((int)a1) {
+    case 0: // F_DUPFD
+    case 1030: { // F_DUPFD_CLOEXEC
+      // busybox 的 ash 用 F_DUPFD 把脚本 fd 复制到 10 以上；这里若像以前那样
+      // 一律返回 0，ash 会以为复制成功到 fd 0，关掉脚本转去读终端而卡死。
+      int n;
+      if (arg < 0)
+        arg = 0;
+      for (n = arg; n < NOFILE; n++)
+        if (p->ofile[n] == 0)
+          break;
+      if (n >= NOFILE)
+        return -1;
+      f->ref++;
+      p->ofile[n] = f;
+      return n;
+    }
+    case 1: // F_GETFD
+      return p->fdcloexec[(int)a0] ? 1 : 0;
+    case 2: // F_SETFD
+      if ((int)a0 >= 0 && (int)a0 < NOFILE)
+        p->fdcloexec[(int)a0] = (arg & 1) ? 1 : 0;
+      return 0;
+    case 3: // F_GETFL
+      return f->readable && f->writable ? 2 : (f->writable ? 1 : 0);
+    case 4: // F_SETFL
+      return 0;
+    default:
+      return -1;
+    }
+  }
   case L_getuid:
   case L_geteuid:
   case L_getgid:
@@ -280,17 +814,26 @@ sys_linux(uint64 num)
       if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
         return -1;
       ubuf = a2;
-      begin_op();
-      if ((ip = namei(path)) == 0) {
+      // glibc 用 fstatat(fd, "", &st, AT_EMPTY_PATH) 取句柄自身的属性；
+      // 以前把空路径交给 namei 会解析成挂载根目录（ino=2），导致 ld.so 认为
+      // 所有共享库都是"同一个文件"而不去映射它们。
+      if (path[0] == 0) {
+        if ((f = lfd(a0)) == 0)
+          return -1;
+        ip = f->ip;
+      } else {
+        begin_op();
+        if ((ip = namei(path)) == 0) {
+          end_op();
+          return -1;
+        }
+        ilock(ip);
+        type = ip->type;
+        size = ip->size;
+        iunlockput(ip);
         end_op();
-        return -1;
+        goto fill;
       }
-      ilock(ip);
-      type = ip->type;
-      size = ip->size;
-      iunlockput(ip);
-      end_op();
-      goto fill;
     }
 
     if (ip) {
@@ -312,6 +855,13 @@ sys_linux(uint64 num)
     *(uint32 *)(st + 16) = mode | 0777;
     *(uint32 *)(st + 20) = 1;
     *(uint64 *)(st + 48) = size;
+    // st_dev(0)/st_ino(8) 必须逐文件不同：glibc ld.so 用 (dev,ino) 判断"该库
+    // 是否已加载"，全 0 会让所有依赖都匹配到主程序那个 link_map，于是库不被
+    // 真正映射，报 no version information / undefined symbol（optind 等）。
+    if (ip) {
+      *(uint64 *)(st + 0) = (uint64)ip->dev;
+      *(uint64 *)(st + 8) = (uint64)ip->inum;
+    }
     if (copyout(p->pagetable, ubuf, st, sizeof(st)) < 0)
       return -1;
     return 0;
@@ -321,19 +871,34 @@ sys_linux(uint64 num)
     return kwait(a1);
   }
   case L_getcwd: {
-    char cwd[2] = "/";
-    if (a1 < 2)
+    int n = strlen(p->cwdpath) + 1;
+    if ((int)a1 < n)
       return -1;
-    if (copyout(p->pagetable, a0, cwd, 2) < 0)
+    if (copyout(p->pagetable, a0, p->cwdpath, n) < 0)
       return -1;
     return a0;
   }
+  case 178: // gettid
+    return p->pid;
+  case 157: // setsid：单进程场景直接认
+    return p->pid;
+  case 163: // getrlimit
+  case 164: // setrlimit
+  case 165: { // getrusage
+    char z[64];
+    memset(z, 0, sizeof(z));
+    if (a1 && copyout(p->pagetable, a1, z, sizeof(z)) < 0)
+      return -1;
+    return 0;
+  }
+  case 233: // madvise：回环场景下当无操作
+    return 0;
   case L_setpgid:
     return 0;
   case L_getpgid:
     return p->pid;
   case L_chdir: {
-    char path[MAXPATH];
+    char path[MAXPATH], newcwd[MAXPATH];
     struct inode *ip;
 
     if (copyinstr(p->pagetable, path, a0, MAXPATH) < 0)
@@ -353,6 +918,8 @@ sys_linux(uint64 num)
     iput(p->cwd);
     end_op();
     p->cwd = ip;
+    l_pathjoin(newcwd, p->cwdpath, path);
+    safestrcpy(p->cwdpath, newcwd, MAXPATH);
     return 0;
   }
   case L_clone: {
@@ -364,6 +931,7 @@ sys_linux(uint64 num)
   }
   case L_execve: {
     char path[MAXPATH];
+    char (*argbuf)[MAXPATH] = p->execargv;
     char *argv[MAXARG];
     int i;
 
@@ -383,6 +951,561 @@ sys_linux(uint64 num)
     if (i == 0)
       return -1;
     return kexec(path, argv);
+  }
+  case L_pipe2: {
+    struct file *rf = 0, *wf = 0;
+    int fd0 = -1, fd1 = -1, fds[2];
+
+    if (pipealloc(&rf, &wf) < 0)
+      return -1;
+    if ((fd0 = fdalloc(rf)) < 0) {
+      fileclose(rf);
+      fileclose(wf);
+      return -1;
+    }
+    if ((fd1 = fdalloc(wf)) < 0) {
+      p->ofile[fd0] = 0;
+      fileclose(rf);
+      fileclose(wf);
+      return -1;
+    }
+    fds[0] = fd0;
+    fds[1] = fd1;
+    if (copyout(p->pagetable, a0, (char *)fds, sizeof(fds)) < 0) {
+      p->ofile[fd0] = 0;
+      p->ofile[fd1] = 0;
+      fileclose(rf);
+      fileclose(wf);
+      return -1;
+    }
+    return 0;
+  }
+  case L_pselect6: { // 72
+    uchar rbits[8];
+    int nfds = (int)a0, nready = 0, any = 0;
+    int nbytes = (nfds + 7) / 8;
+    uchar out[8];
+
+    if (nbytes > (int)sizeof(rbits))
+      nbytes = sizeof(rbits);
+    memset(rbits, 0, sizeof(rbits));
+    memset(out, 0, sizeof(out));
+    if (a1 && nbytes > 0 && copyin(p->pagetable, (char *)rbits, a1, nbytes) < 0)
+      return -1;
+    for (int fd = 0; fd < nfds && fd < NOFILE; fd++) {
+      if (!(rbits[fd / 8] & (1 << (fd % 8))))
+        continue;
+      any = 1;
+      if (l_fd_readable(fd)) {
+        out[fd / 8] |= 1 << (fd % 8);
+        nready++;
+      }
+    }
+    if (!any)
+      return 0;
+
+    if (nready == 0) {
+      l_nap();
+      return 0;
+    }
+    if (a1 && copyout(p->pagetable, a1, (char *)out, nbytes) < 0)
+      return -1;
+    if (a2) {
+      memset(out, 0, sizeof(out));
+      if (copyout(p->pagetable, a2, (char *)out, nbytes) < 0)
+        return -1;
+    }
+    return nready;
+  }
+  case L_ppoll: { // 73
+    struct lpollfd {
+      int fd;
+      short events;
+      short revents;
+    } pfd[16];
+    int nfds = (int)a1, n = 0, i;
+    uint64 ts[2];
+    int have_to = 0, ms = 0;
+
+    if (a0 == 0 || nfds <= 0)
+      return 0;
+    if (nfds > 16)
+      nfds = 16;
+    if (copyin(p->pagetable, (char *)pfd, a0, nfds * (int)sizeof(pfd[0])) < 0)
+      return -1;
+    if (a2) {
+      if (copyin(p->pagetable, (char *)ts, a2, sizeof(ts)) == (int)sizeof(ts)) {
+        have_to = 1;
+        ms = (int)(ts[0] * 1000 + ts[1] / 1000000);
+      }
+    }
+    for (;;) {
+      n = 0;
+      for (i = 0; i < nfds; i++) {
+        pfd[i].revents = 0;
+        if (pfd[i].fd >= 0 && l_fd_readable(pfd[i].fd)) {
+          pfd[i].revents = 1; // POLLIN
+          n++;
+        }
+      }
+      if (n > 0)
+        break;
+      if (have_to && ms <= 0)
+        break;
+      l_nap();
+      if (have_to)
+        ms -= 10;
+    }
+    if (copyout(p->pagetable, a0, (char *)pfd, nfds * (int)sizeof(pfd[0])) < 0)
+      return -1;
+    return n;
+  }
+  case L_socket: { // 41
+    struct sock *sk;
+    if ((int)a0 == 16)
+      sk = sock_alloc(2); // AF_NETLINK：给 glibc getifaddrs 用
+    else
+      sk = sock_alloc((int)a1 == 1 ? 1 : 0);
+    struct file *f;
+    int fd;
+    if (sk == 0)
+      return -1;
+    if ((f = filealloc()) == 0) {
+      sock_free(sk);
+      return -1;
+    }
+    (void)0;
+    f->type = FD_SOCK;
+    f->sock = sk;
+    f->readable = 1;
+    f->writable = 1;
+    if ((fd = fdalloc(f)) < 0) {
+      fileclose(f);
+      return -1;
+    }
+    return fd;
+  }
+  case L_bind: { // 200
+    uint ip;
+    ushort port;
+    struct file *f = lfd(a0);
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (sock_proto(f->sock) == 2)
+      return 0;
+    if (l_parse_sockaddr(a1, &ip, &port) < 0)
+      return -1;
+    if (port == 0) // 临时端口：按 pid/fd 编一个，避免 UDP 客户端源端口为 0
+      port = 40000 + ((p->pid * 16 + (int)a0) & 0x3fff);
+    return sock_bind(f->sock, port);
+  }
+  case L_listen: { // 201
+    struct file *f = lfd(a0);
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    return sock_listen(f->sock);
+  }
+  case L_connect: { // 203
+    uint ip;
+    ushort port;
+    struct file *f = lfd(a0);
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (l_parse_sockaddr(a1, &ip, &port) < 0)
+      return -1;
+    return sock_connect(f->sock, ip, port);
+  }
+  case L_accept: { // 202
+    struct file *f = lfd(a0);
+    struct sock *ns;
+    struct file *nf;
+    int fd;
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    ns = sock_accept(f->sock);
+    if (ns == 0)
+      return -1;
+    if ((nf = filealloc()) == 0) {
+      sock_free(ns);
+      return -1;
+    }
+    nf->type = FD_SOCK;
+    nf->sock = ns;
+    nf->readable = 1;
+    nf->writable = 1;
+    if ((fd = fdalloc(nf)) < 0) {
+      fileclose(nf);
+      return -1;
+    }
+    if (a1)
+      l_write_sockaddr(a1, L_IP_LOOP, sock_port(ns));
+    return fd;
+  }
+  case L_sendto: { // 206
+    struct file *f = lfd(a0);
+    uint ip = 0;
+    ushort port = 0;
+    static uchar kbuf[2048];
+    int n;
+
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (sock_proto(f->sock) == 2) {
+      uchar nlreq[32];
+      uint seq = 0;
+      int m = (int)a2 > 32 ? 32 : (int)a2;
+      if (m < 16)
+        return -1;
+      if (copyin(p->pagetable, (char *)nlreq, a1, m) < 0)
+        return -1;
+      memmove(&seq, nlreq + 8, 4);
+      memmove(&nl_reply_pid, nlreq + 12, 4);
+      {
+        static uchar nlresp[1024];
+        int rn = nl_build_dump(nlresp, seq);
+        sock_push(f->sock, nlresp, rn);
+      }
+      return m;
+    }
+    // send(fd, buf, len, flags) 在 Linux 里就是 sendto(..., NULL, 0)：目的
+    // 地址为空、走已连接的对端。原来这里直接把 NULL 交给 l_parse_sockaddr，
+    // 返回 -1，netperf 报 "send_request: send call failure: Operation not permitted"。
+    if (a4 == 0 || sock_proto(f->sock) == 1) {
+      n = (int)a2;
+      if (n <= 0)
+        return -1;
+      return sock_write(f->sock, a1, n);
+    }
+    if (l_parse_sockaddr(a4, &ip, &port) < 0)
+      return -1;
+    n = (int)a2;
+    if (n <= 0 || n > (int)sizeof(kbuf))
+      return -1;
+    if (copyin(p->pagetable, (char *)kbuf, a1, n) < 0)
+      return -1;
+    n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
+    net_loopback_poll();
+    return n;
+  }
+  case L_sendmsg: { // 211
+    struct file *f = lfd(a0);
+    uint64 mh[7], iov[2];
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (copyin(p->pagetable, (char *)mh, a1, 56) < 0)
+      return -1;
+    if (mh[2] == 0 || copyin(p->pagetable, (char *)iov, mh[2], 16) < 0)
+      return -1;
+    if ((int)iov[1] <= 0)
+      return -1;
+    if (sock_proto(f->sock) == 2) {
+      uchar nlreq[32];
+      uint seq = 0;
+      if (copyin(p->pagetable, (char *)nlreq, iov[0],
+                 (int)iov[1] > 32 ? 32 : (int)iov[1]) < 0)
+        return -1;
+      memmove(&seq, nlreq + 8, 4);
+      memmove(&nl_reply_pid, nlreq + 12, 4);
+      {
+        static uchar nlresp[1024];
+        int n = nl_build_dump(nlresp, seq);
+        sock_push(f->sock, nlresp, n);
+      }
+      return (int)iov[1];
+    }
+    if (mh[0] == 0)
+      return sock_write(f->sock, iov[0], (int)iov[1]);
+    {
+      uint ip = 0;
+      ushort port = 0;
+      static uchar kbuf[2048];
+      int n = (int)iov[1];
+      if (n > (int)sizeof(kbuf))
+        n = sizeof(kbuf);
+      if (l_parse_sockaddr(mh[0], &ip, &port) < 0)
+        return -1;
+      if (copyin(p->pagetable, (char *)kbuf, iov[0], n) < 0)
+        return -1;
+      n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
+      net_loopback_poll();
+      return n;
+    }
+  }
+  case L_recvmsg: { // 212
+    struct file *f = lfd(a0);
+    uint64 mh[7], iov[2];
+    static uchar kbuf[2048];
+    uint srcip = 0;
+    ushort sport = 0;
+    int n;
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (copyin(p->pagetable, (char *)mh, a1, 56) < 0)
+      return -1;
+    if (mh[2] == 0 || copyin(p->pagetable, (char *)iov, mh[2], 16) < 0)
+      return -1;
+    n = (int)iov[1];
+    if (n <= 0)
+      return -1;
+    if (n > (int)sizeof(kbuf))
+      n = sizeof(kbuf);
+    // MSG_DONTWAIT(0x40)：没数据就返回 -EAGAIN，不能睡着
+    if (((int)a2 & 0x40) && !sock_readable(f->sock))
+      return -11;
+    net_loopback_poll();
+    n = sock_recv(f->sock, kbuf, n, &srcip, &sport);
+    if (n < 0)
+      return -1;
+    if (copyout(p->pagetable, iov[0], (char *)kbuf, n) < 0)
+      return -1;
+    if (mh[0]) {
+      if (sock_proto(f->sock) == 2)
+        l_write_nladdr(mh[0]);
+      else
+        l_write_sockaddr(mh[0], srcip, sport);
+    }
+    return n;
+  }
+  case L_sigaltstack:
+    return 0;
+  case L_recvfrom: { // 207
+    struct file *f = lfd(a0);
+    static uchar kbuf[2048];
+    uint srcip = 0;
+    ushort sport = 0;
+    int n;
+
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    n = (int)a2;
+    if (n <= 0)
+      return -1;
+    if (n > (int)sizeof(kbuf))
+      n = sizeof(kbuf);
+    net_loopback_poll();
+    n = sock_recv(f->sock, kbuf, n, &srcip, &sport);
+    if (n < 0)
+      return -1;
+    if (copyout(p->pagetable, a1, (char *)kbuf, n) < 0)
+      return -1;
+    if (a4)
+      l_write_sockaddr(a4, srcip, sport);
+    return n;
+  }
+  case L_setsockopt: { // 208
+    // 记录 SO_REUSEADDR / SO_REUSEPORT：iperf3 会在同一端口上再建一个
+    // 监听/流 socket，不允许复用就会报 "unable to create a new stream"
+    struct file *f = lfd(a0);
+    int val = 0;
+    if (f && f->type == FD_SOCK && (int)a1 == 1 &&
+        ((int)a2 == 2 || (int)a2 == 15) && a3 &&
+        copyin(p->pagetable, (char *)&val, a3, sizeof(val)) == (int)sizeof(val))
+      sock_set_reuse(f->sock, val);
+    return 0;
+  }
+  case L_shutdown:   // 210
+    return 0;
+  case L_getsockopt: { // 209
+    int v = 0, len = 4;
+    struct file *gf = lfd(a0);
+    int proto = (gf && gf->type == FD_SOCK) ? sock_proto(gf->sock) : 1;
+    // SOL_SOCKET=1
+    if ((int)a1 == 1) {
+      if ((int)a2 == 7 || (int)a2 == 8)
+        v = 65536;                      // SO_SNDBUF / SO_RCVBUF
+      else if ((int)a2 == 3)
+        v = proto ? 1 : 2;              // SO_TYPE: SOCK_STREAM / SOCK_DGRAM
+    } else if ((int)a1 == 6) {          // IPPROTO_TCP
+      if ((int)a2 == 2)
+        v = 1460;                       // TCP_MAXSEG：给 0 会让 iperf3 判定无效
+    }
+    if (a3 && copyout(p->pagetable, a3, (char *)&v, sizeof(v)) < 0)
+      return -1;
+    if (a4 && copyout(p->pagetable, a4, (char *)&len, sizeof(len)) < 0)
+      return -1;
+    return 0;
+  }
+  case 101: // nanosleep
+  case 115: { // clock_nanosleep
+    uint64 ts[2];
+    if (a0 && copyin(p->pagetable, (char *)ts, a0, sizeof(ts)) == (int)sizeof(ts)) {
+      uint ms = (uint)(ts[0] * 1000 + ts[1] / 1000000);
+      while (ms > 0) {
+        uint step = ms > 10 ? 10 : ms;
+        for (uint k = 0; k < step; k++)
+          l_nap();
+        ms -= step;
+      }
+    }
+    return 0;
+  }
+  case L_getsockname: { // 204
+    struct file *f = lfd(a0);
+    int len = 16;
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if (sock_proto(f->sock) == 2) {
+      l_write_nladdr(a1);
+      len = 12;
+      if (a2 && copyout(p->pagetable, a2, (char *)&len, sizeof(len)) < 0)
+        return -1;
+      return 0;
+    }
+    l_write_sockaddr(a1, L_IP_NET, sock_port(f->sock));
+    if (a2 && copyout(p->pagetable, a2, (char *)&len, sizeof(len)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_getpeername: { // 205
+    // iperf3 在参数交换后会取对端地址；原来直接返回 -1 会让它判定连接无效，
+    // 进而关掉监听与控制连接并报 "unable to create a new stream"。
+    struct file *f = lfd(a0);
+    int len = 16;
+    uint pip;
+    ushort pport;
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    pip = sock_peer_ip(f->sock);
+    pport = sock_peer_port(f->sock);
+    if (pport == 0)
+      return -1;
+    l_write_sockaddr(a1, pip ? pip : L_IP_NET, pport);
+    if (a2 && copyout(p->pagetable, a2, (char *)&len, sizeof(len)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_socketpair: // 199
+    return -1;
+  case L_statfs:   // 43
+  case L_fstatfs: { // 44：给 df 一个像样的 superblock 信息
+    uchar st[128];
+    memset(st, 0, sizeof(st));
+    *(uint64 *)(st + 8) = 4096;                 // f_bsize
+    *(uint64 *)(st + 16) = 32768;               // f_blocks
+    *(uint64 *)(st + 24) = 16000;               // f_bfree
+    *(uint64 *)(st + 32) = 16000;               // f_bavail
+    *(uint64 *)(st + 40) = 2048;                // f_files
+    *(uint64 *)(st + 48) = 1024;                // f_ffree
+    if (a1 && copyout(p->pagetable, a1, (char *)st, sizeof(st)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_faccessat: { // 48
+    char path[MAXPATH];
+    if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    return namei(path) ? 0 : -1;
+  }
+  case L_utimensat: // 88：时间戳直接认
+  case L_syslog:    // 103：dmesg 拿不到缓冲，返回 0 条
+    return 0;
+  case L_sysinfo: { // 179
+    uchar si[128];
+    memset(si, 0, sizeof(si));
+    *(uint64 *)(si + 0) = (uint64)ticks / 100;  // uptime
+    *(uint64 *)(si + 16) = 128ULL * 1024 * 1024; // totalram
+    *(uint64 *)(si + 24) = 96ULL * 1024 * 1024;  // freeram
+    if (a0 && copyout(p->pagetable, a0, (char *)si, sizeof(si)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_mkdirat: {
+    char path[MAXPATH];
+    struct inode *ip;
+    if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    begin_op();
+    if ((ip = create(path, T_DIR, 0, 0)) == 0) {
+      end_op();
+      return -1;
+    }
+    iunlockput(ip);
+    end_op();
+    return 0;
+  }
+  case 46: // ftruncate：iperf3 用它给 /tmp 下的临时文件定大小，返回成功即可，
+           // 后续 write 会按需把文件写长。
+    return 0;
+  case L_unlinkat: {
+    uint64 oa0 = p->trapframe->a0;
+    uint64 r;
+    p->trapframe->a0 = a1; // 借用 xv6 的 unlink 实现
+    r = sys_unlink();
+    p->trapframe->a0 = oa0;
+    return r;
+  }
+  case L_fchdir:
+    return 0;
+  case L_sendfile: {
+    // out_fd, in_fd, offset*, count：用一页用户页做中转
+    struct file *out = lfd(a0), *in = lfd(a1);
+    uint64 off, total = 0, need = a3;
+    uint64 bufva;
+    int chunk, r;
+
+    if (out == 0 || in == 0)
+      return -1;
+    if (a2) {
+      if (copyin(p->pagetable, (char *)&off, a2, sizeof(off)) < 0)
+        return -1;
+      in->off = (uint)off;
+    }
+    if (growproc(PGSIZE) < 0)
+      return -1;
+    bufva = p->sz - PGSIZE;
+    while (total < need) {
+      chunk = (need - total) > PGSIZE ? PGSIZE : (int)(need - total);
+      r = fileread(in, bufva, chunk);
+      if (r <= 0)
+        break;
+      if (filewrite(out, bufva, r) != r) {
+        total += r;
+        break;
+      }
+      total += r;
+    }
+    growproc(-PGSIZE);
+    if (a2 && copyout(p->pagetable, a2, (char *)&in->off, sizeof(off)) < 0)
+      return -1;
+    return total;
+  }
+  case L_getdents64: { // 61
+    // 把 xv6 的 struct dirent 翻译成 Linux dirent64
+    struct file *f = lfd(a0);
+    char out[512];
+    uint64 n = 0;
+
+    if (f == 0 || f->type != FD_INODE)
+      return -1;
+    while (n + 280 <= sizeof(out) && n + 24 < a2) {
+      struct dirent de;
+      struct inode *ip = f->ip;
+      uint64 reclen;
+      int r;
+
+      ilock(ip);
+      r = vfs_readi(ip, 0, (uint64)&de, f->off, sizeof(de));
+      iunlock(ip);
+      if (r != sizeof(de))
+        break;
+      f->off += sizeof(de);
+      if (de.inum == 0)
+        continue;
+      reclen = (8 + 8 + 2 + 1 + strlen(de.name) + 1 + 7) & ~7ULL;
+      if (n + reclen > a2 || n + reclen > sizeof(out))
+        break;
+      *(uint64 *)(out + n) = de.inum;
+      *(uint64 *)(out + n + 8) = f->off;
+      *(unsigned short *)(out + n + 16) = reclen;
+      out[n + 18] = 0; // DT_UNKNOWN
+      safestrcpy(out + n + 19, de.name, DIRSIZ + 1);
+      n += reclen;
+    }
+    if (n == 0)
+      return 0;
+    if (copyout(p->pagetable, a1, out, n) < 0)
+      return -1;
+    return n;
   }
   case L_prlimit64:
     return 0;

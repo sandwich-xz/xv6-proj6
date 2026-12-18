@@ -186,3 +186,17 @@ filewrite(struct file *f, uint64 addr, int n)
   return ret;
 }
 
+
+// 关闭进程里所有带 close-on-exec 标志的文件描述符（exec 成功后调用）
+void
+close_cloexec(struct proc *p)
+{
+  for(int k = 0; k < NOFILE; k++){
+    if(p->fdcloexec[k]){
+      if(p->ofile[k])
+        fileclose(p->ofile[k]);
+      p->ofile[k] = 0;
+      p->fdcloexec[k] = 0;
+    }
+  }
+}

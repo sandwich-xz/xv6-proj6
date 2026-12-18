@@ -15,6 +15,11 @@
 #include "param.h"
 #include "spinlock.h"
 #include "sleeplock.h"
+// /dev/urandom、/dev/null 的实现放在文件末尾，这里先声明。
+int urandomread(int, uint64, int);
+int urandomwrite(int, uint64, int);
+int nullread(int, uint64, int);
+int nullwrite(int, uint64, int);
 #include "fs.h"
 #include "file.h"
 #include "memlayout.h"
@@ -193,4 +198,48 @@ consoleinit(void)
   // to consoleread and consolewrite.
   devsw[CONSOLE].read = consoleread;
   devsw[CONSOLE].write = consolewrite;
+  devsw[URANDOM].read = urandomread;
+  devsw[URANDOM].write = urandomwrite;
+  devsw[NULLDEV].read = nullread;
+  devsw[NULLDEV].write = nullwrite;
+}
+
+// /dev/urandom 与 /dev/null：Linux 程序（iperf3 等）启动时要读随机数、写空设备。
+static uint urand_state = 0x9e3779b9;
+
+int
+urandomread(int user_dst, uint64 dst, int n)
+{
+  uchar buf[64];
+  int tot = 0;
+
+  while (tot < n) {
+    int m = (n - tot) > (int)sizeof(buf) ? (int)sizeof(buf) : (n - tot);
+    for (int i = 0; i < m; i++) {
+      urand_state = urand_state * 1103515245 + 12345;
+      buf[i] = (urand_state >> 16) & 0xff;
+    }
+    if (either_copyout(user_dst, dst + tot, (char *)buf, m) < 0)
+      break;
+    tot += m;
+  }
+  return tot;
+}
+
+int
+urandomwrite(int user_src, uint64 src, int n)
+{
+  return n;
+}
+
+int
+nullread(int user_dst, uint64 dst, int n)
+{
+  return 0;
+}
+
+int
+nullwrite(int user_src, uint64 src, int n)
+{
+  return n;
 }

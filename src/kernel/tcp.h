@@ -11,7 +11,7 @@ struct tcb;
 
 struct tcb *tcp_alloc(void);
 void tcp_free(struct tcb *t);
-int tcp_bind(struct tcb *t, ushort port);
+int tcp_bind(struct tcb *t, ushort port, int reuse);
 int tcp_listen(struct tcb *t);
 int tcp_connect(struct tcb *t, uint ip, ushort port);
 struct tcb *tcp_accept(struct tcb *t);
@@ -19,6 +19,7 @@ int tcp_send(struct tcb *t, uchar *buf, uint len);
 int tcp_recv(struct tcb *t, uchar *buf, uint len);
 void tcp_close(struct tcb *t);
 
+int tcp_readable(struct tcb *t);
 void tcp_input(uchar *p, uint len, uchar *iphdr);
 void tcp_timer(void);
 

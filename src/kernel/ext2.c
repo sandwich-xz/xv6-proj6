@@ -8,6 +8,7 @@
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
+#include "proc.h"
 #include "file.h"
 #include "vfs.h"
 

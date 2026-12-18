@@ -149,7 +149,10 @@ struct proc {
   struct trapframe *trapframe; // data page for trampoline.S
   struct context context;      // swtch() here to run process
   struct file *ofile[NOFILE];  // Open files
+  char fdcloexec[NOFILE];      // 每个 fd 的 close-on-exec 位
+  char execargv[MAXARG][MAXPATH]; // execve 参数暂存（每进程一份，避免并发覆盖）
   struct inode *cwd;           // Current directory
+  char cwdpath[MAXPATH];       // cwd 的文本路径（Linux getcwd 用）
   char name[16];               // Process name (debugging)
   int is_linux;                 // 是否按 Linux ABI 分发系统调用
 };

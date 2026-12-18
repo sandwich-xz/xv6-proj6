@@ -23,7 +23,8 @@
 #define PHYSTOP (RAMBASE + 128*1024*1024)
 #define RAMSTOP PHYSTOP
 
-#define KSTACK(p) (TRAPFRAME - ((p)+1)* 2*PGSIZE)
+#define KSTACK(p) (TRAPFRAME - ((p)+1)* 3*PGSIZE)
+#define KSTACKSIZE (2*PGSIZE)
 #define TRAPFRAME (MAXVA - PGSIZE)
 #define TRAMPOLINE TRAPFRAME
 
@@ -80,7 +81,8 @@
 
 // map kernel stacks beneath the trampoline,
 // each surrounded by invalid guard pages.
-#define KSTACK(p) (TRAMPOLINE - ((p)+1)* 2*PGSIZE)
+#define KSTACK(p) (TRAMPOLINE - ((p)+1)* 3*PGSIZE)
+#define KSTACKSIZE (2*PGSIZE)
 
 // User memory layout.
 // Address zero first:

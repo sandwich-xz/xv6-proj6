@@ -45,3 +45,9 @@ ppt_build
 # 评测入口产物
 kernel-rv
 kernel-la
+
+# generated user binaries
+src/user/ld.so
+src/user/libmath.so
+src/user/static-hello-linux
+src/user/asm-hello-linux

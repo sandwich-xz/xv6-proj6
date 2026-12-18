@@ -12,7 +12,7 @@
 
 #define TCP_MSS 1000
 #define TCP_RXBUF 8192
-#define TCP_NTcb 8
+#define TCP_NTcb 32
 #define TCP_ACCEPTQ 4
 
 #define F_FIN 0x01
@@ -40,6 +40,7 @@ extern uint ticks;
 struct tcb {
   int used;
   int state;
+  int reuse;   // 允许同端口重复 bind/listen（SO_REUSEADDR）
   ushort lport;
   ushort rport;
   uint rip;
@@ -135,15 +136,17 @@ tcp_free(struct tcb *t)
 }
 
 int
-tcp_bind(struct tcb *t, ushort port)
+tcp_bind(struct tcb *t, ushort port, int reuse)
 {
   int i;
 
   for (i = 0; i < TCP_NTcb; i++)
     if (tcbs[i].used && &tcbs[i] != t && tcbs[i].lport == port &&
-        (tcbs[i].state == T_LISTEN || tcbs[i].state == T_ESTAB))
+        (tcbs[i].state == T_LISTEN || tcbs[i].state == T_ESTAB) &&
+        !(reuse && tcbs[i].reuse))
       return -1;
   t->lport = port;
+  t->reuse = reuse ? 1 : 0;
   return 0;
 }
 
@@ -215,6 +218,32 @@ tcp_listen(struct tcb *t)
 {
   t->state = T_LISTEN;
   return 0;
+}
+
+// 监听 socket 的可读性 = 已完成握手的连接队列非空（accept 不会阻塞）
+ushort
+tcp_peer_port(struct tcb *t)
+{
+  return t ? t->rport : 0;
+}
+
+uint
+tcp_peer_ip(struct tcb *t)
+{
+  return t ? t->rip : 0;
+}
+
+int
+tcp_accept_ready(struct tcb *t)
+{
+  int r;
+
+  if (t == 0)
+    return 0;
+  acquire(&t->lock);
+  r = (t->state == T_LISTEN && t->naq > 0) ? 1 : 0;
+  release(&t->lock);
+  return r;
 }
 
 struct tcb *
@@ -339,7 +368,9 @@ tcp_listener(ushort lport)
 {
   int i;
 
-  for (i = 0; i < TCP_NTcb; i++)
+  // 同端口可能有多个监听者（iperf3 会为数据流再 bind/listen 一次 5001）。
+  // Linux 上后绑定的那个接收新连接，这里同样从后往前找。
+  for (i = TCP_NTcb - 1; i >= 0; i--)
     if (tcbs[i].used && tcbs[i].state == T_LISTEN && tcbs[i].lport == lport)
       return &tcbs[i];
   return 0;
@@ -507,4 +538,19 @@ tcp_timer(void)
     t->snd_nxt = t->txseq;
     tcp_send_seg(t, t->txflags, t->tx, t->txlen);
   }
+}
+
+// 供 select/poll 用：socket 上是否有可读事件（新连接或已收到的数据）
+int
+tcp_readable(struct tcb *t)
+{
+  int r;
+
+  if (t == 0)
+    return 0;
+  acquire(&t->lock);
+  r = (t->naq > 0) || (t->rxlen > 0) ||
+      (t->state == T_CLOSE_WAIT) || (t->state == T_CLOSED);
+  release(&t->lock);
+  return r;
 }

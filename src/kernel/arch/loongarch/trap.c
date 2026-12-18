@@ -121,7 +121,7 @@ usertrapret(void)
   w_csr_eentry((uint64)uservec);
 
   p->trapframe->kernel_pgdl = r_csr_pgdl();         // kernel page table
-  p->trapframe->kernel_sp = p->kstack + PGSIZE; // process's kernel stack
+  p->trapframe->kernel_sp = p->kstack + KSTACKSIZE; // process's kernel stack
   p->trapframe->kernel_trap = (uint64)usertrap;
   p->trapframe->kernel_hartid = r_tp();         // hartid for cpuid()
 

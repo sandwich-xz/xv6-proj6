@@ -3,6 +3,7 @@
 #include "memlayout.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "sleeplock.h"
 #include "proc.h"
 #include "defs.h"
 #include "elf.h"
@@ -68,15 +69,85 @@ kexec(char *path, char **argv)
   if(vfs_readi(ip, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf))
     goto bad;
 
-  // Is this really an ELF file?
-  if(elf.magic != ELF_MAGIC)
+  // 不是 ELF：若是 "#!解释器" 脚本，按 Linux 语义转交解释器。
+  if(elf.magic != ELF_MAGIC){
+    char line[MAXPATH];
+    int n = vfs_readi(ip, 0, (uint64)line, 0, sizeof(line) - 1);
+
+    if(n > 2 && line[0] == '#' && line[1] == '!'){
+      char script[MAXPATH], sarg[MAXPATH];
+      char *nargv[MAXARG];
+      char *q = line + 2, *sp;
+      int m, k = 0, argi = 0;
+
+      while(*q == ' ' || *q == '\t')
+        q++;
+      sp = q;
+      while(*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r')
+        sp++;
+      m = (int)(sp - q);
+      if(m <= 0 || m > MAXPATH - 1)
+        goto bad;
+      memmove(script, q, m);
+      script[m] = 0;
+
+      sarg[0] = 0;
+      while(*sp == ' ' || *sp == '\t')
+        sp++;
+      if(*sp && *sp != '\n' && *sp != '\r'){
+        char *a = sp;
+        while(*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r')
+          sp++;
+        m = (int)(sp - a);
+        if(m > MAXPATH - 1)
+          m = MAXPATH - 1;
+        memmove(sarg, a, m);
+        sarg[m] = 0;
+      }
+
+      iunlockput(ip);
+      end_op();
+
+      // 本内核没有 /bin、/usr/bin：这些目录下的解释器一律交给 busybox，
+      // applet 名取路径最后一段（sh / bash / ash / busybox）。
+      if(strncmp(script, "/bin/", 5) == 0 || strncmp(script, "/usr/bin/", 9) == 0 ||
+         strncmp(script, "/sbin/", 6) == 0){
+        char base[32];
+        char *b = script + strlen(script) - 1;
+        int k;
+        while(b > script && *b != '/')
+          b--;
+        if(*b == '/')
+          b++;
+        for(k = 0; b[k] && k < (int)sizeof(base) - 1; k++)
+          base[k] = b[k];
+        base[k] = 0;
+        safestrcpy(script, "/mnt/busybox", MAXPATH);
+        nargv[argi++] = base;
+      } else {
+        nargv[argi++] = script;
+      }
+      if(sarg[0])
+        nargv[argi++] = sarg;
+      nargv[argi++] = path;
+      for(k = 1; argv[k] && argi < MAXARG - 1; k++)
+        nargv[argi++] = argv[k];
+      nargv[argi] = 0;
+      return kexec(script, nargv);
+    }
     goto bad;
+  }
 
   if((pagetable = proc_pagetable(p)) == 0)
     goto bad;
 
   // Load program into memory.
   uint64 first_load_va = 0, first_load_off = 0;
+  // PIE 主程序（ET_DYN, p_vaddr 从 0 起）给一个装载基址，和 Linux 一致；
+  // 直接映射到 0 会让 ld.so 在低位地址上算错。
+  uint64 main_shift = 0;
+  if(elf.type == 3)
+    main_shift = 0x10000;
   for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
     if(vfs_readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
       goto bad;
@@ -102,11 +173,15 @@ kexec(char *path, char **argv)
       first_load_va = ph.vaddr;
       first_load_off = ph.off;
     }
-    if((sz1 = uvmalloc(pagetable, sz, PGROUNDUP(ph.vaddr + ph.memsz), flags2perm(ph.flags))) == 0)
+    if((sz1 = uvmalloc(pagetable, sz, PGROUNDUP(ph.vaddr + main_shift + ph.memsz), flags2perm(ph.flags))) == 0)
       goto bad;
     sz = sz1;
-    if(loadseg(pagetable, ph.vaddr, ip, ph.off, ph.filesz) < 0)
+    iunlock(ip);
+    if(loadseg(pagetable, ph.vaddr + main_shift, ip, ph.off, ph.filesz) < 0){
+      ilock(ip);
       goto bad;
+    }
+    ilock(ip);
   }
   iunlockput(ip);
   end_op();
@@ -120,9 +195,24 @@ kexec(char *path, char **argv)
     struct proghdr iph;
     struct inode *iip;
     uint64 imin = ~0ULL, imax = 0;
+    uint64 interp_shift = 0;
     int k;
 
     iip = namei(interp);
+    if(iip == 0){
+      // 官方测试盘把 glibc 放在 /glibc/lib，而去动态程序的 PT_INTERP 是
+      // /lib/ld-linux-riscv64-lp64d.so.1，这里做一次路径回退映射。
+      char alt[MAXPATH];
+      const char *base = interp;
+      const char *q;
+
+      for(q = interp; *q; q++)
+        if(*q == '/')
+          base = q + 1;
+      safestrcpy(alt, "/mnt/glibc/lib/", MAXPATH);
+      safestrcpy(alt + 15, base, MAXPATH - 15);
+      iip = namei(alt);
+    }
     if(iip == 0)
       goto bad;
     ilock(iip);
@@ -147,12 +237,17 @@ kexec(char *path, char **argv)
       iunlockput(iip);
       goto bad;
     }
+    // 解释器多半是 ET_DYN（p_vaddr 从 0 开始），直接按 vaddr 映射会和
+    // 主程序（同样是 PIE）在 0 附近互相覆盖。这里给它挑一个固定的高基址。
     interp_base = imin & ~(PGSIZE - 1);
-    interp_size = PGROUNDUP(imax) - interp_base;
+    if(ielf.type == 3 || interp_base == 0)
+      interp_base = 0x30000000;
+    interp_size = PGROUNDUP(imax) - (imin & ~(PGSIZE - 1));
     if(uvmalloc(pagetable, interp_base, interp_base + interp_size, PTE_W | PTE_X) == 0){
       iunlockput(iip);
       goto bad;
     }
+    interp_shift = interp_base - (imin & ~(PGSIZE - 1));
     for(k = 0; k < ielf.phnum; k++){
       if(vfs_readi(iip, 0, (uint64)&iph, ielf.phoff + k*sizeof(iph), sizeof(iph)) != sizeof(iph)){
         iunlockput(iip);
@@ -160,12 +255,15 @@ kexec(char *path, char **argv)
       }
       if(iph.type != ELF_PROG_LOAD)
         continue;
-      if(loadseg(pagetable, iph.vaddr, iip, iph.off, iph.filesz) < 0){
+      iunlock(iip);
+      if(loadseg(pagetable, iph.vaddr + interp_shift, iip, iph.off, iph.filesz) < 0){
+        ilock(iip);
         iunlockput(iip);
         goto bad;
       }
+      ilock(iip);
     }
-    interp_entry = ielf.entry;
+    interp_entry = ielf.entry + interp_shift;
     iunlockput(iip);
   }
 
@@ -204,23 +302,67 @@ kexec(char *path, char **argv)
   // 有解释器时，auxv 要放在 argv 之上（高地址），这样 ld.so 从
   // argv[argc]==NULL 之后就能顺序读到 AT_ENTRY 等。
   if(hasinterp){
-    uint64 auxv[8];
+    uint64 auxv[32];
+    uint64 rnd_sp;
+    char rnd[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    int ai = 0;
+    uint64 lbias = main_shift;   // 主程序的装载偏移
 
-    auxv[0] = 9;            // AT_ENTRY
-    auxv[1] = elf.entry;
-    auxv[2] = 7;            // AT_BASE
-    auxv[3] = interp_base;
-    auxv[4] = 6;            // AT_PAGESZ
-    auxv[5] = PGSIZE;
-    auxv[6] = 0;            // AT_NULL
-    auxv[7] = 0;
-
-    sp -= sizeof(auxv);
+    // ld.so 会把 AT_RANDOM 指向的 16 字节当作栈保护值；缺了它 canary
+    // 是垃圾值，退出检查时会往随机地址写——正是之前 scause 0xd 的成因。
+    sp -= sizeof(rnd);
     sp -= sp % 16;
     if(sp < stackbase)
       goto bad;
-    if(copyout(pagetable, sp, (char *)auxv, sizeof(auxv)) < 0)
+    if(copyout(pagetable, sp, rnd, sizeof(rnd)) < 0)
       goto bad;
+    rnd_sp = sp;
+
+    // 环境变量字符串必须先写到高地址，否则它夹在 envp 与 auxv 之间，
+    // ld.so 顺序解析 auxv 时会读到字符串字节，AT_BASE 变成 0，
+    // 于是把自己当成「被直接执行的 ld.so」并报 missing program name。
+    char envid[] = "LD_LIBRARY_PATH=/mnt/glibc/lib:/mnt/glibc/usr/lib";
+    uint64 envstr_sp;
+
+    sp -= sizeof(envid);
+    if(sp < stackbase)
+      goto bad;
+    if(copyout(pagetable, sp, envid, sizeof(envid)) < 0)
+      goto bad;
+    envstr_sp = sp;
+
+    // ld.so 必须靠 AT_PHDR/AT_PHNUM 找到主程序的程序头，缺了就会按错误的
+    // 基址重定位，表现为往 0x2ceee 这种未映射地址写。
+    auxv[ai++] = 3;  auxv[ai++] = lbias + elf.phoff;          // AT_PHDR
+    auxv[ai++] = 4;  auxv[ai++] = sizeof(struct proghdr);     // AT_PHENT
+    auxv[ai++] = 5;  auxv[ai++] = elf.phnum;                  // AT_PHNUM
+    auxv[ai++] = 9;  auxv[ai++] = lbias + elf.entry;          // AT_ENTRY
+    auxv[ai++] = 7;  auxv[ai++] = interp_base;                // AT_BASE
+    auxv[ai++] = 6;  auxv[ai++] = PGSIZE;                     // AT_PAGESZ
+    auxv[ai++] = 11; auxv[ai++] = 0;                          // AT_UID
+    auxv[ai++] = 12; auxv[ai++] = 0;                          // AT_EUID
+    auxv[ai++] = 25; auxv[ai++] = rnd_sp;                     // AT_RANDOM
+    auxv[ai++] = 0;  auxv[ai++] = 0;                          // AT_NULL
+
+    sp -= ai * sizeof(uint64);
+    sp -= sp % 16;
+    if(sp < stackbase)
+      goto bad;
+    if(copyout(pagetable, sp, (char *)auxv, ai * sizeof(uint64)) < 0)
+      goto bad;
+
+    // envp 数组紧跟 argv，再上才是 auxv（顺序不能变）。
+    {
+      uint64 envarr[2];
+
+      envarr[0] = envstr_sp;
+      envarr[1] = 0;
+      sp -= sizeof(envarr);
+      if(sp < stackbase)
+        goto bad;
+      if(copyout(pagetable, sp, (char *)envarr, sizeof(envarr)) < 0)
+        goto bad;
+    }
   }
 
   // 非解释器（Linux ABI 程序）需要在 argv[] 之后补 envp 结束符与 auxv，
@@ -278,7 +420,10 @@ kexec(char *path, char **argv)
   // value, which goes in a0.
   // Linux ABI：sp 指向 argc 字，argv 紧随其后（glibc 的 _start 用 sp+8 当 argv）。
   // xv6 的约定是 sp 直接指向 argv，两者不同，这里按目标格式区分。
-  if(!hasinterp){
+  {
+    // Linux ABI 栈顶永远是 argc 字，argv 紧随其后；ld.so 的 _start 就是
+    // 从 0(sp) 读 argc。之前 hasinterp 分支漏了 argc 字，ld.so 把 argv[0]
+    // 当 argc 用，于是算出越界的 envp 指针（表现为 load page fault）。
     uint64 ac = argc;
     sp -= sizeof(uint64);
     if(sp < stackbase)
@@ -286,12 +431,13 @@ kexec(char *path, char **argv)
     if(copyout(pagetable, sp, (char *)&ac, sizeof(ac)) < 0)
       goto bad;
     p->trapframe->a1 = sp + sizeof(uint64);
-  } else {
-    p->trapframe->a1 = sp;
   }
 
   // Linux 静态程序入口在 0x10000 以上；xv6 用户程序链接在低地址。
-  p->is_linux = (!hasinterp && elf.entry >= 0x10000);
+  // 带解释器的一定是 Linux 程序；静态 Linux 程序入口在 0x10000 以上。
+  // 这条标记决定 syscall 派发走 Linux 号表还是 xv6 号表，动态程序漏标会让
+  // 小号 syscall（dup=23、mkdirat=34、faccessat=48、chdir=49）被当成 xv6 号。
+  p->is_linux = (hasinterp || elf.entry >= 0x10000);
 
   // Save program name for debugging.
   for(last=s=path; *s; s++)
@@ -310,9 +456,13 @@ kexec(char *path, char **argv)
 #ifdef ARCH_LOONGARCH
   p->trapframe->era = entry;  // initial program counter
 #else
-  p->trapframe->epc = entry;  // initial program counter
+  p->trapframe->epc = entry + (hasinterp ? 0 : main_shift);  // initial program counter
 #endif
   p->trapframe->sp = sp; // initial stack pointer
+
+  // close-on-exec：Linux 程序（ash 等）依赖它把管道端关掉，否则对端永远等不到 EOF。
+  close_cloexec(p);
+
   if(old_interp_size)
     uvmunmap(oldpagetable, old_interp_base, old_interp_size/PGSIZE, 1);
   proc_freepagetable(oldpagetable, oldsz);
@@ -358,7 +508,10 @@ loadseg(pagetable_t pagetable, uint64 va, struct inode *ip, uint offset, uint sz
 #ifdef ARCH_LOONGARCH
     pa |= DMWIN_MASK;
 #endif
-    if(vfs_readi(ip, 0, (uint64)pa, offset + i, n) != n)
+    ilock(ip);
+    int rr = vfs_readi(ip, 0, (uint64)pa, offset + i, n);
+    iunlock(ip);
+    if(rr != n)
       return -1;
     i += n;
   }

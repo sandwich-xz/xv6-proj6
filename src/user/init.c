@@ -23,6 +23,32 @@ main(void)
   dup(0);  // stdout
   dup(0);  // stderr
 
+  // Linux 程序常见依赖：/dev/urandom、/dev/null
+  mkdir("/dev");
+  mknod("/dev/urandom", URANDOM, 0);
+  mknod("/dev/random", URANDOM, 0);
+  mknod("/dev/null", NULLDEV, 0);
+  // 临时目录：iperf3 建流时会 mkstemp("/tmp/iperf3.XXXXXX")，
+  // 没有 /tmp 就会报 "unable to create a new stream"
+  mkdir("/tmp");
+  // glibc getaddrinfo 对纯数字地址也要查 NSS：/etc/nsswitch.conf 走 files，
+  // 再读 /etc/hosts。没有这两个文件时 getaddrinfo("127.0.0.1") 会返回
+  // EAI_NONAME，netperf 直接报 "could not resolve host"。
+  mkdir("/etc");
+  {
+    int f = open("/etc/nsswitch.conf", O_CREATE | O_WRONLY | O_TRUNC);
+    if (f >= 0) { write(f, "hosts: files\n", 13); close(f); }
+    f = open("/etc/hosts", O_CREATE | O_WRONLY | O_TRUNC);
+    if (f >= 0) { write(f, "127.0.0.1\tlocalhost\n", 20); close(f); }
+    f = open("/etc/resolv.conf", O_CREATE | O_WRONLY | O_TRUNC);
+    if (f >= 0) { write(f, "nameserver 127.0.0.1\n", 20); close(f); }
+    // netperf 的 enable_enobufs 会 getprotobyname("tcp"/"udp")，走 /etc/protocols
+    f = open("/etc/protocols", O_CREATE | O_WRONLY | O_TRUNC);
+    if (f >= 0) { write(f, "ip\t0\tIP\ntcp\t6\tTCP\nudp\t17\tUDP\n", 30); close(f); }
+    f = open("/etc/services", O_CREATE | O_WRONLY | O_TRUNC);
+    if (f >= 0) { write(f, "discard\t9/tcp\n", 14); close(f); }
+  }
+
   for(;;){
     printf("init: starting sh\n");
     pid = fork();
