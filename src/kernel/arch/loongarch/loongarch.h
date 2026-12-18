@@ -41,6 +41,24 @@ w_csr_crmd(uint32 x)
   asm volatile("csrwr %0, 0x0" : : "r" (x));
 }
 
+#define CSR_EUEN 0x2
+#define EUEN_FPE (1UL << 0)  // floating-point unit enable
+#define EUEN_SXE (1UL << 1)  // LSX vector unit enable
+
+static inline uint64
+r_csr_euen(void)
+{
+  uint64 x;
+  asm volatile("csrrd %0, 0x2" : "=r"(x));
+  return x;
+}
+
+static inline void
+w_csr_euen(uint64 x)
+{
+  asm volatile("csrwr %0, 0x2" : : "r"(x));
+}
+
 #define PRMD_PPLV (3U << 0)  // Previous Privilege
 #define PRMD_PIE  (1U << 2)  // Previous Int_enable
 

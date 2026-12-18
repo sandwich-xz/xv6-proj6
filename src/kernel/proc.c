@@ -281,6 +281,12 @@ growproc(int n)
 int
 kfork(void)
 {
+  return kfork_stack(0);
+}
+
+int
+kfork_stack(uint64 stack)
+{
   int i, pid;
   struct proc *np;
   struct proc *p = myproc();
@@ -317,6 +323,8 @@ kfork(void)
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
+  if(stack)
+    np->trapframe->sp = stack;
 
   // increment reference counts on open file descriptors.
   for(i = 0; i < NOFILE; i++)

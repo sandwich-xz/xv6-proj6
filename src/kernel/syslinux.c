@@ -24,6 +24,7 @@ extern uint64 sys_unlink(void);
 #define L_fchdir 50
 #define L_sendfile 71
 #define L_getdents64 61
+#define L_AT_EMPTY_PATH 0x1000
 #define L_O_CREAT 0x40
 #define L_O_TRUNC 0x200
 #define L_O_APPEND 0x400
@@ -885,8 +886,76 @@ sys_linux(uint64 num)
     return 0;
   }
   case L_wait4: {
-    // 直接把子进程 pid 返回；wstatus 由 kwait 写入用户地址
-    return kwait(a1);
+    // 直接把子进程 pid 返回；wstatus 由 kwait 写入用户地址。
+    // Linux 用 -ECHILD 表示已经没有子进程；返回 -1 会被 libc 当成 EPERM。
+    int r = kwait(a1);
+    return r < 0 ? (uint64)-10 : (uint64)r;
+  }
+  case 124: // sched_yield
+    yield();
+    return 0;
+  case 291: { // statx
+    char path[MAXPATH];
+    char stx[256];
+    struct file *f = 0;
+    struct inode *ip = 0;
+    uint64 size = 0, inum = 0, ubuf = a4;
+    uint32 nlink = 0, dev = 0;
+    uint32 flags = (uint32)a2;
+    int type = T_DEVICE;
+
+    memset(stx, 0, sizeof(stx));
+    if(a1 == 0)
+      path[0] = 0;
+    else if(copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+
+    if(path[0] == 0 || (flags & L_AT_EMPTY_PATH)){
+      if((f = lfd((int)a0)) == 0)
+        return -1;
+      ip = f->ip;
+    } else {
+      begin_op();
+      if((ip = namei(path)) == 0){
+        end_op();
+        return -1;
+      }
+      ilock(ip);
+      type = ip->type;
+      size = ip->size;
+      nlink = ip->nlink;
+      inum = ip->inum;
+      dev = ip->dev;
+      iunlockput(ip);
+      end_op();
+      ip = 0;
+    }
+    if(ip){
+      ilock(ip);
+      type = ip->type;
+      size = ip->size;
+      nlink = ip->nlink;
+      inum = ip->inum;
+      dev = ip->dev;
+      iunlock(ip);
+    }
+
+    *(uint32 *)(stx + 0) = 0x7ff;  // STATX_BASIC_STATS
+    *(uint32 *)(stx + 4) = 4096;
+    *(uint32 *)(stx + 16) = nlink;
+    if(type == T_DIR)
+      *(uint16 *)(stx + 28) = 0x4000 | 0777;
+    else if(type == T_FILE)
+      *(uint16 *)(stx + 28) = 0x8000 | 0777;
+    else
+      *(uint16 *)(stx + 28) = 0x2000 | 0777;
+    *(uint64 *)(stx + 32) = inum;
+    *(uint64 *)(stx + 40) = size;
+    *(uint64 *)(stx + 48) = (size + 511) / 512;
+    *(uint32 *)(stx + 140) = dev;
+    if(copyout(p->pagetable, ubuf, stx, sizeof(stx)) < 0)
+      return -1;
+    return 0;
   }
   case L_getcwd: {
     int n = strlen(p->cwdpath) + 1;
@@ -944,7 +1013,7 @@ sys_linux(uint64 num)
     uint64 flags = a0;
     if (flags & 0x100) // CLONE_VM
       return -1;
-    return kfork();
+    return kfork_stack(a1);
   }
   case L_execve: {
     char path[MAXPATH];

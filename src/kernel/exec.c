@@ -370,9 +370,9 @@ kexec(char *path, char **argv)
   sz = PGROUNDUP(sz);
   // Linux 程序（尤其 shell）栈需求远大于 xv6 用户程序
   // Native xv6 programs keep the usual one-page stack.  Linux ABI programs
-  // (static, high load address) need a larger stack for exec/argv.
+  // (including dynamically linked PIE + ld.so) need a much larger stack.
   int linux_abi = hasinterp || first_load_va >= 0x10000 || elf.entry >= 0x10000;
-  int nstack = hasinterp ? USERSTACK : (linux_abi ? 8 : USERSTACK);
+  int nstack = linux_abi ? 65 : USERSTACK;
   if((sz1 = uvmalloc(pagetable, sz, sz + (nstack+1)*PGSIZE, PTE_W)) == 0)
     goto bad;
   sz = sz1;

@@ -63,6 +63,8 @@ trapinit(void)
 void
 trapinithart(void)
 {
+  // user programs (musl/glibc/Lua) and libgcc_s use the FPU/LSX unit.
+  w_csr_euen(r_csr_euen() | EUEN_FPE | EUEN_SXE);
 }
 
 void

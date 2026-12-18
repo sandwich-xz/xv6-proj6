@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 //
-// Minimal read-only EXT4 backend for the official test disk.
-// Supports 4 KiB blocks, group descriptors with 64-bit fields, and extent
-// trees.  Directory entries are presented in the xv6 struct dirent format;
-// names longer than DIRSIZ are matched by their DIRSIZ prefix, like ext2.
+// Minimal EXT4 backend for the official test disk.
+// Supports 4 KiB blocks, group descriptors with 64-bit fields, extent trees
+// for the files on the official image, and direct/indirect mapping for files
+// and directories created by this kernel.  Directory entries are presented in
+// the xv6 struct dirent format; names longer than DIRSIZ are matched by their
+// DIRSIZ prefix, like ext2.
 //
 #include "types.h"
 #include "riscv.h"
@@ -30,6 +32,8 @@
 
 #define EXT4_EXTENTS_FL   0x80000
 #define EXT4_EXT_MAGIC    0xF30A
+#define EXT4_FT_REG_FILE  1
+#define EXT4_FT_DIR       2
 #define EXT4_FEATURE_INCOMPAT_64BIT 0x80
 #define EXT4_FEATURE_INCOMPAT_EXTENTS 0x40
 
@@ -45,6 +49,9 @@ struct ext4_fs {
   uint blocks_count;
   uint inodes_count;
   uint feature_incompat;
+  uint groups;
+  uint alloc_block_group, alloc_block_bit;
+  uint alloc_inode_group, alloc_inode_bit;
 };
 
 static struct ext4_fs ext4fs;
@@ -68,6 +75,28 @@ e4_rd32(uchar *p, uint off)
 {
   return (uint)p[off] | ((uint)p[off + 1] << 8) |
          ((uint)p[off + 2] << 16) | ((uint)p[off + 3] << 24);
+}
+
+static void
+e4_wr16(uchar *p, uint off, uint v)
+{
+  p[off] = v;
+  p[off + 1] = v >> 8;
+}
+
+static void
+e4_wr32(uchar *p, uint off, uint v)
+{
+  p[off] = v;
+  p[off + 1] = v >> 8;
+  p[off + 2] = v >> 16;
+  p[off + 3] = v >> 24;
+}
+
+static uint
+e4_align4(uint x)
+{
+  return (x + 3) & ~3U;
 }
 
 static int
@@ -105,35 +134,437 @@ e4_supported_mode(ushort mode)
   return mode == EXT4_S_IFDIR || mode == EXT4_S_IFREG;
 }
 
-// inum -> raw on-disk inode bytes (128 bytes is enough for every field we use).
 static int
-e4_read_dinode(struct ext4_fs *fs, uint inum, uchar *di)
+e4_read_gd(struct ext4_fs *fs, uint group, uchar *gd)
 {
-  uint group, index, gdt_off;
+  uint64 off;
+
+  if(group >= fs->groups)
+    return -1;
+  off = ((uint64)fs->first_data_block + 1) * fs->block_size +
+        (uint64)group * fs->desc_size;
+  if(off + 64 > 0x100000000ULL)
+    return -1;
+  return block_read_bytes(fs->dev, (uint)off, gd, 64) == 64 ? 0 : -1;
+}
+
+static int
+e4_inode_offset(struct ext4_fs *fs, uint inum, uint64 *off)
+{
+  uint group, index;
   uchar gd[64];
-  uint64 inode_table, off;
+  uint64 inode_table;
 
   if(inum == 0 || inum > fs->inodes_count)
     return -1;
   group = (inum - 1) / fs->inodes_per_group;
   index = (inum - 1) % fs->inodes_per_group;
-  if(group >= (fs->blocks_count + fs->blocks_per_group - 1) /
-                  fs->blocks_per_group)
-    return -1;
-
-  gdt_off = (uint)(((uint64)fs->first_data_block + 1) * fs->block_size +
-                   (uint64)group * fs->desc_size);
-  if(block_read_bytes(fs->dev, gdt_off, gd, sizeof(gd)) < 0)
+  if(e4_read_gd(fs, group, gd) < 0)
     return -1;
 
   inode_table = e4_rd32(gd, 8);
   if(fs->desc_size > 32 && (fs->feature_incompat & EXT4_FEATURE_INCOMPAT_64BIT))
     inode_table |= (uint64)e4_rd32(gd, 40) << 32;
+  *off = inode_table * fs->block_size + (uint64)index * fs->inode_size;
+  return *off + 128 <= 0x100000000ULL ? 0 : -1;
+}
 
-  off = inode_table * fs->block_size + (uint64)index * fs->inode_size;
-  if(off + 128 > (uint64)0x100000000ULL)
+// inum -> raw on-disk inode bytes (128 bytes is enough for every field we use).
+static int
+e4_read_dinode(struct ext4_fs *fs, uint inum, uchar *di)
+{
+  uint64 off;
+
+  if(e4_inode_offset(fs, inum, &off) < 0)
     return -1;
   return block_read_bytes(fs->dev, (uint)off, di, 128) == 128 ? 0 : -1;
+}
+
+static int
+e4_write_dinode(struct ext4_fs *fs, uint inum, uchar *di)
+{
+  uint64 off;
+
+  if(e4_inode_offset(fs, inum, &off) < 0)
+    return -1;
+  return block_write_bytes(fs->dev, (uint)off, di, 128) == 128 ? 0 : -1;
+}
+
+static uint64
+e4_gd_field(struct ext4_fs *fs, uchar *gd, uint off)
+{
+  uint64 v = e4_rd32(gd, off);
+
+  if(fs->desc_size > 32 && (fs->feature_incompat & EXT4_FEATURE_INCOMPAT_64BIT))
+    v |= (uint64)e4_rd32(gd, off + 32) << 32;
+  return v;
+}
+
+static uint
+e4_alloc_block(struct ext4_fs *fs)
+{
+  uchar gd[64], *bmp;
+  uint g, i, start, bno, n = fs->groups;
+
+  if(n == 0)
+    return 0;
+
+  for(uint pass = 0; pass < n; pass++){
+    uint64 bitmap;
+
+    g = (fs->alloc_block_group + pass) % n;
+    if(e4_read_gd(fs, g, gd) < 0)
+      continue;
+    bitmap = e4_gd_field(fs, gd, 0);
+    if(bitmap == 0 || bitmap >= (uint64)fs->blocks_count)
+      continue;
+    bmp = kalloc();
+    if(bmp == 0)
+      return 0;
+    if(block_read_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                        fs->block_size) != fs->block_size){
+      kfree(bmp);
+      continue;
+    }
+
+    start = (pass == 0) ? fs->alloc_block_bit : 0;
+    if(start >= fs->blocks_per_group)
+      start = 0;
+    for(i = start; i < fs->blocks_per_group; i++){
+      bno = g * fs->blocks_per_group + fs->first_data_block + i;
+      if(bno >= fs->blocks_count)
+        break;
+      if(bmp[i / 8] & (1U << (i % 8)))
+        continue;
+      bmp[i / 8] |= 1U << (i % 8);
+      if(block_write_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                           fs->block_size) != fs->block_size){
+        kfree(bmp);
+        return 0;
+      }
+      fs->alloc_block_group = g;
+      fs->alloc_block_bit = i + 1;
+      if(fs->alloc_block_bit >= fs->blocks_per_group){
+        fs->alloc_block_bit = 0;
+        fs->alloc_block_group = (g + 1) % n;
+      }
+      kfree(bmp);
+      return bno;
+    }
+    kfree(bmp);
+  }
+  if(fs->alloc_block_group != 0 || fs->alloc_block_bit != 0){
+    fs->alloc_block_group = 0;
+    fs->alloc_block_bit = 0;
+    return e4_alloc_block(fs);
+  }
+  return 0;
+}
+
+static void
+e4_free_block(struct ext4_fs *fs, uint bno)
+{
+  uchar gd[64], *bmp;
+  uint64 bitmap;
+  uint group, index;
+
+  if(bno < fs->first_data_block || bno >= fs->blocks_count)
+    return;
+  group = (bno - fs->first_data_block) / fs->blocks_per_group;
+  index = (bno - fs->first_data_block) % fs->blocks_per_group;
+  if(e4_read_gd(fs, group, gd) < 0)
+    return;
+  bitmap = e4_gd_field(fs, gd, 0);
+  if(bitmap == 0)
+    return;
+  bmp = kalloc();
+  if(bmp == 0)
+    return;
+  if(block_read_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                      fs->block_size) == fs->block_size){
+    bmp[index / 8] &= ~(1U << (index % 8));
+    block_write_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                      fs->block_size);
+  }
+  kfree(bmp);
+}
+
+static uint
+e4_alloc_inode(struct ext4_fs *fs)
+{
+  uchar gd[64], *bmp;
+  uint g, i, start, ino, n = fs->groups;
+
+  if(n == 0)
+    return 0;
+  for(uint pass = 0; pass < n; pass++){
+    uint64 bitmap;
+
+    g = (fs->alloc_inode_group + pass) % n;
+    if(e4_read_gd(fs, g, gd) < 0)
+      continue;
+    bitmap = e4_gd_field(fs, gd, 4);
+    if(bitmap == 0)
+      continue;
+    bmp = kalloc();
+    if(bmp == 0)
+      return 0;
+    if(block_read_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                        fs->block_size) != fs->block_size){
+      kfree(bmp);
+      continue;
+    }
+    start = (pass == 0) ? fs->alloc_inode_bit : 0;
+    if(start >= fs->inodes_per_group)
+      start = 0;
+    for(i = start; i < fs->inodes_per_group; i++){
+      ino = g * fs->inodes_per_group + i + 1;
+      if(ino > fs->inodes_count)
+        break;
+      if(bmp[i / 8] & (1U << (i % 8)))
+        continue;
+      bmp[i / 8] |= 1U << (i % 8);
+      if(block_write_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                           fs->block_size) != fs->block_size){
+        kfree(bmp);
+        return 0;
+      }
+      fs->alloc_inode_group = g;
+      fs->alloc_inode_bit = i + 1;
+      if(fs->alloc_inode_bit >= fs->inodes_per_group){
+        fs->alloc_inode_bit = 0;
+        fs->alloc_inode_group = (g + 1) % n;
+      }
+      kfree(bmp);
+      return ino;
+    }
+    kfree(bmp);
+  }
+  if(fs->alloc_inode_group != 0 || fs->alloc_inode_bit != 0){
+    fs->alloc_inode_group = 0;
+    fs->alloc_inode_bit = 0;
+    return e4_alloc_inode(fs);
+  }
+  return 0;
+}
+
+static void
+e4_free_inode(struct ext4_fs *fs, uint inum)
+{
+  uchar gd[64], *bmp;
+  uint64 bitmap;
+  uint group, index;
+
+  if(inum == 0 || inum > fs->inodes_count)
+    return;
+  group = (inum - 1) / fs->inodes_per_group;
+  index = (inum - 1) % fs->inodes_per_group;
+  if(e4_read_gd(fs, group, gd) < 0)
+    return;
+  bitmap = e4_gd_field(fs, gd, 4);
+  if(bitmap == 0)
+    return;
+  bmp = kalloc();
+  if(bmp == 0)
+    return;
+  if(block_read_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                      fs->block_size) == fs->block_size){
+    bmp[index / 8] &= ~(1U << (index % 8));
+    block_write_bytes(fs->dev, (uint)bitmap * fs->block_size, bmp,
+                      fs->block_size);
+  }
+  kfree(bmp);
+}
+
+static int
+e4_zero_block(struct ext4_fs *fs, uint bno)
+{
+  uchar *buf = kalloc();
+  int r;
+
+  if(buf == 0)
+    return -1;
+  memset(buf, 0, fs->block_size);
+  r = block_write_bytes(fs->dev, bno * fs->block_size, buf,
+                        fs->block_size) == fs->block_size ? 0 : -1;
+  kfree(buf);
+  return r;
+}
+
+static uint
+e4_legacy_get(struct inode *ip, uint bn, uchar *meta, int alloc)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)ip->mnt->fs_private;
+  uint bno;
+
+  if(bn < 12){
+    bno = ip->ext4_block[bn];
+    if(bno == 0 && alloc){
+      bno = e4_alloc_block(fs);
+      if(bno == 0)
+        return 0;
+      if(e4_zero_block(fs, bno) < 0)
+        return 0;
+      ip->ext4_block[bn] = bno;
+    }
+    return bno;
+  }
+
+  bn -= 12;
+  if(bn < fs->block_size / 4){
+    if(ip->ext4_block[12] == 0){
+      if(!alloc)
+        return 0;
+      bno = e4_alloc_block(fs);
+      if(bno == 0)
+        return 0;
+      if(e4_zero_block(fs, bno) < 0)
+        return 0;
+      ip->ext4_block[12] = bno;
+    }
+    if(block_read_bytes(fs->dev, ip->ext4_block[12] * fs->block_size, meta,
+                        fs->block_size) != fs->block_size)
+      return 0;
+    bno = e4_rd32(meta, bn * 4);
+    if(bno == 0 && alloc){
+      bno = e4_alloc_block(fs);
+      if(bno == 0)
+        return 0;
+      if(e4_zero_block(fs, bno) < 0)
+        return 0;
+      e4_wr32(meta, bn * 4, bno);
+      if(block_write_bytes(fs->dev, ip->ext4_block[12] * fs->block_size, meta,
+                           fs->block_size) != fs->block_size)
+        return 0;
+    }
+    return bno;
+  }
+  return 0;
+}
+
+static int
+e4_sync_inode(struct inode *ip)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)ip->mnt->fs_private;
+  uchar di[128];
+  int i;
+
+  if(e4_read_dinode(fs, ip->inum, di) < 0)
+    return -1;
+  e4_wr16(di, 26, ip->nlink);
+  e4_wr32(di, 4, ip->size);
+  e4_wr32(di, 108, 0);
+  e4_wr32(di, 32, ip->ext4_flags);
+  for(i = 0; i < 15; i++)
+    e4_wr32(di, 40 + i * 4, ip->ext4_block[i]);
+  return e4_write_dinode(fs, ip->inum, di);
+}
+
+static void
+e4_free_indirect(struct ext4_fs *fs, uint blk, int level)
+{
+  uchar *buf;
+  uint i;
+
+  if(blk == 0)
+    return;
+  buf = kalloc();
+  if(buf == 0)
+    return;
+  if(block_read_bytes(fs->dev, blk * fs->block_size, buf,
+                      fs->block_size) != fs->block_size){
+    kfree(buf);
+    return;
+  }
+  for(i = 0; i < fs->block_size / 4; i++){
+    uint child = e4_rd32(buf, i * 4);
+    if(child == 0)
+      continue;
+    if(level == 1)
+      e4_free_block(fs, child);
+    else
+      e4_free_indirect(fs, child, level - 1);
+  }
+  kfree(buf);
+  e4_free_block(fs, blk);
+}
+
+static void
+e4_free_legacy_map(struct inode *ip)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)ip->mnt->fs_private;
+  int i;
+
+  for(i = 0; i < 12; i++)
+    if(ip->ext4_block[i])
+      e4_free_block(fs, ip->ext4_block[i]);
+  if(ip->ext4_block[12])
+    e4_free_indirect(fs, ip->ext4_block[12], 1);
+  if(ip->ext4_block[13])
+    e4_free_indirect(fs, ip->ext4_block[13], 2);
+  if(ip->ext4_block[14])
+    e4_free_indirect(fs, ip->ext4_block[14], 3);
+}
+
+static void e4_free_extent_node(struct ext4_fs *fs, uint blk, int depth);
+
+static void
+e4_free_extent_node(struct ext4_fs *fs, uint blk, int depth)
+{
+  uchar *buf;
+  uint entries, i;
+
+  if(blk == 0)
+    return;
+  buf = kalloc();
+  if(buf == 0)
+    return;
+  if(block_read_bytes(fs->dev, blk * fs->block_size, buf,
+                      fs->block_size) != fs->block_size ||
+     e4_rd16(buf, 0) != EXT4_EXT_MAGIC){
+    kfree(buf);
+    return;
+  }
+  entries = e4_rd16(buf, 2);
+  for(i = 0; i < entries; i++){
+    uchar *e = buf + 12 + i * 12;
+    if(depth == 0){
+      uint len = e4_rd16(e, 4) & 0x7fff;
+      uint64 start = e4_rd32(e, 8) | ((uint64)e4_rd16(e, 6) << 32);
+      for(uint j = 0; j < len; j++)
+        e4_free_block(fs, (uint)(start + j));
+    } else {
+      uint64 child = e4_rd32(e, 4) | ((uint64)e4_rd16(e, 8) << 32);
+      if(child && child < fs->blocks_count)
+        e4_free_extent_node(fs, (uint)child, depth - 1);
+    }
+  }
+  kfree(buf);
+  e4_free_block(fs, blk);
+}
+
+static void
+e4_free_extent_root(struct ext4_fs *fs, uchar *root)
+{
+  uint entries, i, depth;
+
+  if(e4_rd16(root, 0) != EXT4_EXT_MAGIC)
+    return;
+  depth = e4_rd16(root, 6);
+  entries = e4_rd16(root, 2);
+  for(i = 0; i < entries; i++){
+    uchar *e = root + 12 + i * 12;
+    if(depth == 0){
+      uint len = e4_rd16(e, 4) & 0x7fff;
+      uint64 start = e4_rd32(e, 8) | ((uint64)e4_rd16(e, 6) << 32);
+      for(uint j = 0; j < len; j++)
+        e4_free_block(fs, (uint)(start + j));
+    } else {
+      uint64 child = e4_rd32(e, 4) | ((uint64)e4_rd16(e, 8) << 32);
+      if(child && child < fs->blocks_count)
+        e4_free_extent_node(fs, (uint)child, depth - 1);
+    }
+  }
 }
 
 // Walk the inode's extent tree and return the physical block containing
@@ -320,6 +751,400 @@ e4_lookup(struct inode *dp, char *name)
   return ret;
 }
 
+static void
+e4_put_dirent(uchar *blk, uint pos, uint rec, uint ino, char *name,
+              uint nl, uint ftype)
+{
+  e4_wr32(blk, pos, ino);
+  e4_wr16(blk, pos + 4, rec);
+  blk[pos + 6] = nl;
+  blk[pos + 7] = ftype;
+  if(nl)
+    memmove(blk + pos + 8, name, nl);
+}
+
+static int
+e4_dir_find(struct inode *dp, char *name, uint *ino_out, uint *lb_out,
+            uint *pos_out)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  uchar *scratch;
+  uint alias_ino = 0, alias_blk = 0, alias_pos = 0, alias_off = 0;
+  uint want = e4_namelen(name);
+  uint boff, pos, bno;
+
+  if(dp->type != T_DIR)
+    return -1;
+  scratch = kalloc();
+  if(scratch == 0)
+    return -1;
+  for(boff = 0; boff < dp->size; boff += fs->block_size){
+    bno = e4_bmap(dp, boff / fs->block_size, scratch);
+    if(bno == 0)
+      continue;
+    if(block_read_bytes(fs->dev, bno * fs->block_size, scratch,
+                        fs->block_size) != fs->block_size)
+      break;
+    for(pos = 0; pos < fs->block_size; ){
+      uint ino = e4_rd32(scratch, pos);
+      uint rec = e4_rd16(scratch, pos + 4);
+      uint nl = scratch[pos + 6];
+      if(rec < 8 || pos + rec > fs->block_size)
+        break;
+      if(ino != 0){
+        if(nl <= DIRSIZ){
+          if(e4_nameeq(name, (char *)scratch + pos + 8, nl)){
+            *ino_out = ino;
+            if(lb_out)
+              *lb_out = bno;
+            if(pos_out)
+              *pos_out = pos;
+            kfree(scratch);
+            return 0;
+          }
+        } else if(alias_ino == 0 && want == DIRSIZ &&
+                  memcmp(name, scratch + pos + 8, DIRSIZ) == 0){
+          alias_ino = ino;
+          alias_blk = bno;
+          alias_off = boff;
+          alias_pos = pos;
+        }
+      }
+      pos += rec;
+    }
+  }
+  kfree(scratch);
+  if(alias_ino != 0){
+    *ino_out = alias_ino;
+    if(lb_out)
+      *lb_out = alias_blk;
+    if(pos_out)
+      *pos_out = alias_pos;
+    (void)alias_off;
+    return 0;
+  }
+  return -1;
+}
+
+static int
+e4_dir_empty(struct inode *dp)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  uchar *scratch;
+  uint boff, pos, bno;
+
+  scratch = kalloc();
+  if(scratch == 0)
+    return 0;
+  for(boff = 0; boff < dp->size; boff += fs->block_size){
+    bno = e4_bmap(dp, boff / fs->block_size, scratch);
+    if(bno == 0)
+      continue;
+    if(block_read_bytes(fs->dev, bno * fs->block_size, scratch,
+                        fs->block_size) != fs->block_size)
+      break;
+    for(pos = 0; pos < fs->block_size; ){
+      uint ino = e4_rd32(scratch, pos);
+      uint rec = e4_rd16(scratch, pos + 4);
+      uint nl = scratch[pos + 6];
+      char *n = (char *)scratch + pos + 8;
+      if(rec < 8 || pos + rec > fs->block_size)
+        break;
+      if(ino != 0 && !(nl == 1 && n[0] == '.') &&
+          !(nl == 2 && n[0] == '.' && n[1] == '.')){
+        kfree(scratch);
+        return 0;
+      }
+      pos += rec;
+    }
+  }
+  kfree(scratch);
+  return 1;
+}
+
+static int
+e4_dir_remove(struct inode *dp, char *name)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  uchar *scratch;
+  uint ino, bno, pos;
+
+  if(e4_dir_find(dp, name, &ino, &bno, &pos) < 0)
+    return -1;
+  scratch = kalloc();
+  if(scratch == 0)
+    return -1;
+  if(block_read_bytes(fs->dev, bno * fs->block_size, scratch,
+                      fs->block_size) != fs->block_size){
+    kfree(scratch);
+    return -1;
+  }
+  e4_wr32(scratch, pos, 0);
+  if(block_write_bytes(fs->dev, bno * fs->block_size, scratch,
+                       fs->block_size) != fs->block_size){
+    kfree(scratch);
+    return -1;
+  }
+  kfree(scratch);
+  return 0;
+}
+
+static int
+e4_dir_add(struct inode *dp, char *name, uint ino, uint ftype)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  uchar *blk, *meta;
+  uint nl = e4_namelen(name);
+  uint need = e4_align4(8 + nl);
+  uint boff, pos, bno, lblock;
+
+  if(dp->type != T_DIR || nl == 0)
+    return -1;
+  blk = kalloc();
+  meta = kalloc();
+  if(blk == 0 || meta == 0){
+    if(blk)
+      kfree(blk);
+    if(meta)
+      kfree(meta);
+    return -1;
+  }
+
+  for(boff = 0; boff < dp->size; boff += fs->block_size){
+    lblock = boff / fs->block_size;
+    bno = e4_bmap(dp, lblock, meta);
+    if(bno == 0)
+      continue;
+    if(block_read_bytes(fs->dev, bno * fs->block_size, blk,
+                        fs->block_size) != fs->block_size)
+      continue;
+    for(pos = 0; pos < fs->block_size; ){
+      uint eino = e4_rd32(blk, pos);
+      uint rec = e4_rd16(blk, pos + 4);
+      uint enl = blk[pos + 6];
+      if(rec < 8 || pos + rec > fs->block_size)
+        break;
+      if(eino == 0){
+        if(rec >= need){
+          e4_put_dirent(blk, pos, rec, ino, name, nl, ftype);
+          if(block_write_bytes(fs->dev, bno * fs->block_size, blk,
+                               fs->block_size) == fs->block_size){
+            kfree(blk);
+            kfree(meta);
+            return 0;
+          }
+          kfree(blk);
+          kfree(meta);
+          return -1;
+        }
+      } else {
+        uint used = e4_align4(8 + enl);
+        if(used <= rec && rec - used >= need){
+          e4_wr16(blk, pos + 4, used);
+          e4_put_dirent(blk, pos + used, rec - used, ino, name, nl, ftype);
+          if(block_write_bytes(fs->dev, bno * fs->block_size, blk,
+                               fs->block_size) == fs->block_size){
+            kfree(blk);
+            kfree(meta);
+            return 0;
+          }
+          kfree(blk);
+          kfree(meta);
+          return -1;
+        }
+      }
+      pos += rec;
+    }
+  }
+
+  if(dp->ext4_flags & EXT4_EXTENTS_FL){
+    kfree(blk);
+    kfree(meta);
+    return -1;
+  }
+  lblock = dp->size / fs->block_size;
+  bno = e4_legacy_get(dp, lblock, meta, 1);
+  if(bno == 0){
+    kfree(blk);
+    kfree(meta);
+    return -1;
+  }
+  memset(blk, 0, fs->block_size);
+  e4_put_dirent(blk, 0, fs->block_size, ino, name, nl, ftype);
+  if(block_write_bytes(fs->dev, bno * fs->block_size, blk,
+                       fs->block_size) != fs->block_size){
+    kfree(blk);
+    kfree(meta);
+    return -1;
+  }
+  dp->size += fs->block_size;
+  e4_sync_inode(dp);
+  kfree(blk);
+  kfree(meta);
+  return 0;
+}
+
+static void
+e4_init_dir_block(uchar *blk, uint blocksize, uint self, uint parent)
+{
+  memset(blk, 0, blocksize);
+  e4_wr32(blk, 0, self);
+  e4_wr16(blk, 4, 12);
+  blk[6] = 1;
+  blk[7] = EXT4_FT_DIR;
+  blk[8] = '.';
+  e4_wr32(blk, 12, parent);
+  e4_wr16(blk, 16, blocksize - 12);
+  blk[18] = 2;
+  blk[19] = EXT4_FT_DIR;
+  blk[20] = '.';
+  blk[21] = '.';
+}
+
+static int
+e4_make_inode(struct ext4_fs *fs, uint ino, short type, uint nlink, uint size,
+              uint firstblk)
+{
+  uchar di[128];
+
+  memset(di, 0, sizeof(di));
+  if(type == T_DIR)
+    e4_wr16(di, 0, EXT4_S_IFDIR | 0777);
+  else
+    e4_wr16(di, 0, EXT4_S_IFREG | 0666);
+  e4_wr16(di, 26, nlink);
+  e4_wr32(di, 4, size);
+  if(firstblk)
+    e4_wr32(di, 40, firstblk);
+  return e4_write_dinode(fs, ino, di);
+}
+
+static struct inode *
+e4_create(struct inode *dp, char *name, short type, short major, short minor)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  struct inode *ip;
+  uchar *blk;
+  uint ino, dblk = 0;
+  int isdir;
+
+  (void)major;
+  (void)minor;
+  if(dp->type != T_DIR || (type != T_FILE && type != T_DIR))
+    return 0;
+  isdir = (type == T_DIR);
+
+  ino = e4_alloc_inode(fs);
+  if(ino == 0)
+    return 0;
+  if(isdir){
+    dblk = e4_alloc_block(fs);
+    if(dblk == 0){
+      e4_free_inode(fs, ino);
+      return 0;
+    }
+    if(e4_make_inode(fs, ino, type, 2, fs->block_size, dblk) < 0){
+      e4_free_block(fs, dblk);
+      e4_free_inode(fs, ino);
+      return 0;
+    }
+    blk = kalloc();
+    if(blk == 0){
+      e4_free_block(fs, dblk);
+      e4_free_inode(fs, ino);
+      return 0;
+    }
+    e4_init_dir_block(blk, fs->block_size, ino, dp->inum);
+    if(block_write_bytes(fs->dev, dblk * fs->block_size, blk,
+                         fs->block_size) != fs->block_size){
+      kfree(blk);
+      e4_free_block(fs, dblk);
+      e4_free_inode(fs, ino);
+      return 0;
+    }
+    kfree(blk);
+  } else {
+    if(e4_make_inode(fs, ino, type, 1, 0, 0) < 0){
+      e4_free_inode(fs, ino);
+      return 0;
+    }
+  }
+
+  if(e4_dir_add(dp, name, ino, isdir ? EXT4_FT_DIR : EXT4_FT_REG_FILE) < 0){
+    if(isdir)
+      e4_free_block(fs, dblk);
+    e4_free_inode(fs, ino);
+    return 0;
+  }
+  if(isdir){
+    dp->nlink++;
+    e4_sync_inode(dp);
+  }
+
+  ip = e4_iget(dp->mnt, ino);
+  if(ip == 0){
+    if(isdir)
+      e4_free_block(fs, dblk);
+    e4_free_inode(fs, ino);
+    return 0;
+  }
+  return ip;
+}
+
+static int
+e4_link(struct inode *ip, struct inode *dp, char *name)
+{
+  uint ino;
+
+  if(ip->type == T_DIR || dp->type != T_DIR)
+    return -1;
+  if(e4_dir_find(dp, name, &ino, 0, 0) == 0)
+    return -1;
+  if(e4_dir_add(dp, name, ip->inum,
+                ip->type == T_DIR ? EXT4_FT_DIR : EXT4_FT_REG_FILE) < 0)
+    return -1;
+  ip->nlink++;
+  e4_sync_inode(ip);
+  return 0;
+}
+
+static int
+e4_unlink(struct inode *dp, char *name)
+{
+  struct inode *ip;
+  int isdir;
+
+  if(dp->type != T_DIR)
+    return -1;
+  if((name[0] == '.' && name[1] == 0) ||
+     (name[0] == '.' && name[1] == '.' && name[2] == 0))
+    return -1;
+  ip = e4_lookup(dp, name);
+  if(ip == 0)
+    return -1;
+  isdir = (ip->type == T_DIR);
+  if(isdir && !e4_dir_empty(ip)){
+    iput(ip);
+    return -1;
+  }
+  if(e4_dir_remove(dp, name) < 0){
+    iput(ip);
+    return -1;
+  }
+  if(isdir){
+    if(dp->nlink > 0)
+      dp->nlink--;
+    e4_sync_inode(dp);
+    ip->nlink = 0;
+  } else {
+    if(ip->nlink > 0)
+      ip->nlink--;
+  }
+  e4_sync_inode(ip);
+  iput(ip);
+  return 0;
+}
+
 static int
 e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
 {
@@ -404,18 +1229,78 @@ e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
 static int
 e4_writei(struct inode *ip, int user_src, uint64 src, uint off, uint n)
 {
-  (void)ip;
-  (void)user_src;
-  (void)src;
-  (void)off;
-  (void)n;
-  return -1;
+  struct ext4_fs *fs = (struct ext4_fs *)ip->mnt->fs_private;
+  uchar *data, *meta;
+  uint bno, m, tot;
+  int isext;
+
+  if(ip->type != T_FILE)
+    return -1;
+  if(n == 0)
+    return 0;
+  if((uint64)off + n > 0xffffffffULL)
+    return -1;
+  isext = (ip->ext4_flags & EXT4_EXTENTS_FL) != 0;
+  data = kalloc();
+  meta = kalloc();
+  if(data == 0 || meta == 0){
+    if(data)
+      kfree(data);
+    if(meta)
+      kfree(meta);
+    return -1;
+  }
+
+  for(tot = 0; tot < n; ){
+    uint boff = (off + tot) % fs->block_size;
+    uint bn = (off + tot) / fs->block_size;
+
+    m = e4_min(n - tot, fs->block_size - boff);
+    if(isext)
+      bno = e4_bmap(ip, bn, meta);
+    else
+      bno = e4_legacy_get(ip, bn, meta, 1);
+    if(bno == 0)
+      break;
+    if(block_read_bytes(fs->dev, bno * fs->block_size, data,
+                        fs->block_size) != fs->block_size)
+      break;
+    if(either_copyin(data + boff, user_src, src + tot, m) < 0)
+      break;
+    if(block_write_bytes(fs->dev, bno * fs->block_size, data,
+                         fs->block_size) != fs->block_size)
+      break;
+    tot += m;
+  }
+  if(tot > 0){
+    uint64 newsize = (uint64)off + tot;
+    if(newsize > ip->size)
+      ip->size = (uint)newsize;
+    e4_sync_inode(ip);
+  }
+  kfree(data);
+  kfree(meta);
+  return tot == 0 ? -1 : (int)tot;
 }
 
 static void
 e4_itrunc(struct inode *ip)
 {
-  (void)ip;
+  struct ext4_fs *fs = (struct ext4_fs *)ip->mnt->fs_private;
+
+  if(ip->ext4_flags & EXT4_EXTENTS_FL){
+    uchar root[60];
+    memmove(root, ip->ext4_block, sizeof(root));
+    e4_free_extent_root(fs, root);
+  } else {
+    e4_free_legacy_map(ip);
+  }
+  ip->size = 0;
+  ip->ext4_flags = 0;
+  memset(ip->ext4_block, 0, sizeof(ip->ext4_block));
+  e4_sync_inode(ip);
+  if(ip->nlink == 0)
+    e4_free_inode(fs, ip->inum);
 }
 
 static void
@@ -473,6 +1358,8 @@ e4_mount(struct mount *mnt)
     memset(&ext4fs, 0, sizeof(ext4fs));
     return -1;
   }
+  ext4fs.groups = (ext4fs.blocks_count + ext4fs.blocks_per_group - 1) /
+                  ext4fs.blocks_per_group;
 
   mnt->fs_private = &ext4fs;
   mnt->root = e4_iget(mnt, EXT4_ROOT_INO);
@@ -500,9 +1387,9 @@ static struct inode_ops ext4_inode_ops = {
   .stat = e4_stati,
   .trunc = e4_itrunc,
   .lookup = e4_lookup,
-  .create = 0,
-  .unlink = 0,
-  .link = 0,
+  .create = e4_create,
+  .unlink = e4_unlink,
+  .link = e4_link,
 };
 
 static struct fs_ops ext4_fs_ops = {
