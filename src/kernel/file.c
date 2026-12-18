@@ -37,6 +37,8 @@ filealloc(void)
     if(f->ref == 0){
       f->ref = 1;
       f->sock = 0;
+      f->nonblock = 0;
+      f->cloexec = 0;
       release(&ftable.lock);
       return f;
     }
@@ -127,7 +129,7 @@ fileread(struct file *f, uint64 addr, int n)
       f->off += r;
     iunlock(f->ip);
   } else if(f->type == FD_SOCK){
-    r = sock_read(f->sock, addr, n);
+    r = sock_read(f->sock, addr, n, f->nonblock);
   } else {
     panic("fileread");
   }
@@ -178,7 +180,7 @@ filewrite(struct file *f, uint64 addr, int n)
     }
     ret = (i == n ? n : -1);
   } else if(f->type == FD_SOCK){
-    ret = sock_write(f->sock, addr, n);
+    ret = sock_write(f->sock, addr, n, f->nonblock);
   } else {
     panic("filewrite");
   }

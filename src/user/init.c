@@ -31,6 +31,9 @@ main(void)
   // 临时目录：iperf3 建流时会 mkstemp("/tmp/iperf3.XXXXXX")，
   // 没有 /tmp 就会报 "unable to create a new stream"
   mkdir("/tmp");
+  // netserver's child redirects its debug output to /var/log/netserver.debug_*.
+  mkdir("/var");
+  mkdir("/var/log");
   // glibc getaddrinfo 对纯数字地址也要查 NSS：/etc/nsswitch.conf 走 files，
   // 再读 /etc/hosts。没有这两个文件时 getaddrinfo("127.0.0.1") 会返回
   // EAI_NONAME，netperf 直接报 "could not resolve host"。

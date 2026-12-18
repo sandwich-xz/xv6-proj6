@@ -11,8 +11,11 @@
 #include "tcp.h"
 
 #define TCP_MSS 1000
-#define TCP_RXBUF 8192
-#define TCP_NTcb 32
+// tcb->rx is a single kalloc() page; the receive window advertised in
+// tcp_send_seg() is 4096.  Keeping this at 8192 let tcp_input() write past
+// the page and corrupt unrelated kernel memory under iperf traffic.
+#define TCP_RXBUF 4096
+#define TCP_NTcb 64
 #define TCP_ACCEPTQ 4
 
 #define F_FIN 0x01
@@ -40,6 +43,7 @@ extern uint ticks;
 struct tcb {
   int used;
   int state;
+  int orphan;  // owning socket closed; can be reclaimed in a terminal state
   int reuse;   // 允许同端口重复 bind/listen（SO_REUSEADDR）
   ushort lport;
   ushort rport;
@@ -96,21 +100,33 @@ tcp_cksum(uchar *p, uint len, uint src, uint dst)
 struct tcb *
 tcp_alloc(void)
 {
-  int i;
+  int i, attempt;
 
-  for (i = 0; i < TCP_NTcb; i++) {
-    if (!tcbs[i].used) {
-      struct tcb *t = &tcbs[i];
+  for (attempt = 0; attempt < 2; attempt++) {
+    for (i = 0; i < TCP_NTcb; i++) {
+      if (!tcbs[i].used) {
+        struct tcb *t = &tcbs[i];
 
-      memset(t, 0, sizeof(*t));
-      initlock(&t->lock, "tcb");
-      t->rx = (uchar *)kalloc();
-      t->tx = (uchar *)kalloc();
-      if (t->rx == 0 || t->tx == 0)
-        return 0;
-      t->used = 1;
-      t->state = T_CLOSED;
-      return t;
+        memset(t, 0, sizeof(*t));
+        initlock(&t->lock, "tcb");
+        t->rx = (uchar *)kalloc();
+        t->tx = (uchar *)kalloc();
+        if (t->rx == 0 || t->tx == 0)
+          return 0;
+        t->used = 1;
+        t->state = T_CLOSED;
+        return t;
+      }
+    }
+    // Table is full: reclaim connections whose socket is gone and whose
+    // state no longer needs retransmission/FIN handling.
+    if (attempt == 0) {
+      for (i = 0; i < TCP_NTcb; i++) {
+        struct tcb *t = &tcbs[i];
+        if (t->used && t->orphan &&
+            (t->state == T_CLOSED || t->state == T_TIME_WAIT))
+          tcp_free(t);
+      }
     }
   }
   return 0;
@@ -135,16 +151,33 @@ tcp_free(struct tcb *t)
   release(&t->lock);
 }
 
+void
+tcp_orphan(struct tcb *t)
+{
+  if (t == 0)
+    return;
+  acquire(&t->lock);
+  t->orphan = 1;
+  release(&t->lock);
+}
+
 int
 tcp_bind(struct tcb *t, ushort port, int reuse)
 {
   int i;
 
   for (i = 0; i < TCP_NTcb; i++)
-    if (tcbs[i].used && &tcbs[i] != t && tcbs[i].lport == port &&
-        (tcbs[i].state == T_LISTEN || tcbs[i].state == T_ESTAB) &&
-        !(reuse && tcbs[i].reuse))
-      return -1;
+    if (tcbs[i].used && &tcbs[i] != t && tcbs[i].lport == port) {
+      // A new listening socket with SO_REUSEADDR may share a port with an
+      // established connection (iperf3 creates a second listener on 5001 for
+      // its data stream).  Two listeners may share only if both set reuse.
+      if (tcbs[i].state == T_LISTEN) {
+        if (!(reuse && tcbs[i].reuse))
+          return -1;
+      } else if (!reuse) {
+        return -1;
+      }
+    }
   t->lport = port;
   t->reuse = reuse ? 1 : 0;
   return 0;
@@ -207,8 +240,13 @@ tcp_connect(struct tcb *t, uint ip, ushort port)
     return -1;
   }
   tcp_tx_track(t, 0, F_SYN);
-  while (t->state != T_ESTAB && t->state != T_CLOSED)
+  while (t->state != T_ESTAB && t->state != T_CLOSED) {
+    if (sigpending()) {
+      release(&t->lock);
+      return -1;
+    }
     sleep(t, &t->lock);
+  }
   release(&t->lock);
   return t->state == T_ESTAB ? 0 : -1;
 }
@@ -252,8 +290,13 @@ tcp_accept(struct tcb *t)
   struct tcb *c;
 
   acquire(&t->lock);
-  while (t->naq == 0)
+  while (t->naq == 0) {
+    if (sigpending()) {
+      release(&t->lock);
+      return 0;
+    }
     sleep(t, &t->lock);
+  }
   c = t->acceptq[0];
   for (int i = 1; i < t->naq; i++)
     t->acceptq[i - 1] = t->acceptq[i];
@@ -278,11 +321,29 @@ tcp_wait_ack(struct tcb *t)
 }
 
 int
-tcp_send(struct tcb *t, uchar *buf, uint len)
+tcp_send(struct tcb *t, uchar *buf, uint len, int nonblock)
 {
   uint off = 0;
 
   acquire(&t->lock);
+  if (nonblock) {
+    uint n;
+
+    if (t->tx_pending || (t->state != T_ESTAB && t->state != T_CLOSE_WAIT)) {
+      release(&t->lock);
+      return t->state == T_CLOSED ? -1 : -11; // -EAGAIN
+    }
+    n = len;
+    if (n > TCP_MSS)
+      n = TCP_MSS;
+    if (tcp_send_seg(t, F_ACK | F_PSH, buf, n) < 0) {
+      release(&t->lock);
+      return -1;
+    }
+    tcp_tx_track(t, n, F_ACK | F_PSH);
+    release(&t->lock);
+    return n;
+  }
   while (off < len) {
     uint n = len - off;
 
@@ -306,16 +367,27 @@ tcp_send(struct tcb *t, uchar *buf, uint len)
 }
 
 int
-tcp_recv(struct tcb *t, uchar *buf, uint len)
+tcp_recv(struct tcb *t, uchar *buf, uint len, int nonblock)
 {
   uint n;
 
   acquire(&t->lock);
-  while (t->rxlen == 0 && t->state != T_CLOSE_WAIT && t->state != T_CLOSED)
+  while (t->rxlen == 0 && t->state != T_CLOSE_WAIT && t->state != T_CLOSED &&
+         t->state != T_TIME_WAIT) {
+    if (nonblock) {
+      release(&t->lock);
+      return -11; // -EAGAIN
+    }
+    if (sigpending()) {
+      release(&t->lock);
+      return -4; // -EINTR
+    }
     sleep(t, &t->lock);
-  if (t->rxlen == 0 && t->state == T_CLOSED) {
+  }
+  if (t->rxlen == 0 && (t->state == T_CLOSED || t->state == T_CLOSE_WAIT ||
+                        t->state == T_TIME_WAIT)) {
     release(&t->lock);
-    return -1;
+    return 0; // EOF after a clean FIN
   }
   n = t->rxlen < len ? t->rxlen : len;
   memmove(buf, t->rx, n);
@@ -470,6 +542,13 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
   if (flags & F_ACK)
     tcp_ack_all(t, ack);
 
+  // Server-side accepted sockets start in SYN_RCVD.  The third handshake
+  // packet is a plain ACK (no SYN), so this transition must not require SYN.
+  if (t->state == T_SYN_RCVD && (flags & F_ACK) && ack == t->snd_nxt) {
+    t->state = T_ESTAB;
+    wakeup(t);
+  }
+
   if (flags & F_RST) {
     t->state = T_CLOSED;
     wakeup(t);
@@ -505,7 +584,7 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     tcp_send_seg(t, F_ACK, 0, 0);
     if (t->state == T_ESTAB)
       t->state = T_CLOSE_WAIT;
-    else if (t->state == T_FIN_WAIT2)
+    else if (t->state == T_FIN_WAIT1 || t->state == T_FIN_WAIT2)
       t->state = T_TIME_WAIT;
     wakeup(t);
   }
@@ -550,7 +629,33 @@ tcp_readable(struct tcb *t)
     return 0;
   acquire(&t->lock);
   r = (t->naq > 0) || (t->rxlen > 0) ||
-      (t->state == T_CLOSE_WAIT) || (t->state == T_CLOSED);
+      (t->state == T_CLOSE_WAIT) || (t->state == T_CLOSED) ||
+      (t->state == T_TIME_WAIT);
   release(&t->lock);
   return r;
+}
+
+int
+tcp_writable(struct tcb *t)
+{
+  int r;
+
+  if (t == 0)
+    return 0;
+  acquire(&t->lock);
+  r = (t->state == T_ESTAB || t->state == T_CLOSE_WAIT) && !t->tx_pending;
+  release(&t->lock);
+  return r;
+}
+
+int
+tcp_port_used(ushort port)
+{
+  int i;
+
+  for (i = 0; i < TCP_NTcb; i++)
+    if (tcbs[i].used &&
+        (tcbs[i].lport == port || tcbs[i].rport == port))
+      return 1;
+  return 0;
 }

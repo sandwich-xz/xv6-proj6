@@ -15,6 +15,12 @@ struct proc *initproc;
 int nextpid = 1;
 struct spinlock pid_lock;
 
+#ifndef ARCH_LOONGARCH
+// User signal-return trampoline shared by all processes (mapped lazily).
+#define SIGTRAMP_VA 0x3f00000000ULL
+static uint64 sigtramp_page;
+#endif
+
 extern void forkret(void);
 static void freeproc(struct proc *p);
 
@@ -172,6 +178,16 @@ freeproc(struct proc *p)
   p->interp_base = 0;
   p->interp_size = 0;
   p->sz = 0;
+  p->brk = 0;
+  p->sigalrm_handler = 0;
+  p->sigalrm_restorer = 0;
+  p->sigint_handler = 0;
+  p->sigint_restorer = 0;
+  p->sig_pending = 0;
+  p->alarm_expiry = 0;
+  p->alarm_interval = 0;
+  p->sig_active = 0;
+  p->sig_saved_valid = 0;
   p->interp_base = 0;
   p->interp_size = 0;
   p->pid = 0;
@@ -233,6 +249,8 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
 #ifndef ARCH_LOONGARCH
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+  if (walkaddr(pagetable, SIGTRAMP_VA))
+    uvmunmap(pagetable, SIGTRAMP_VA, 1, 0);
 #endif
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
   uvmfree(pagetable, sz);
@@ -303,6 +321,16 @@ kfork_stack(uint64 stack)
     return -1;
   }
   np->sz = p->sz;
+  np->brk = p->brk;
+  np->sigalrm_handler = p->sigalrm_handler;
+  np->sigalrm_restorer = p->sigalrm_restorer;
+  np->sigint_handler = p->sigint_handler;
+  np->sigint_restorer = p->sigint_restorer;
+  np->sig_pending = 0;
+  np->alarm_expiry = 0;
+  np->alarm_interval = 0;
+  np->sig_active = 0;
+  np->sig_saved_valid = 0;
 
   // 解释器（ld.so）映射在 p->sz 之外，fork 时也要拷过去，否则子进程跑到
   // ld.so 的私有数据（如 link_map）时会取不到页而崩（netperf 的 fork 出来的
@@ -788,4 +816,89 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+// Deliver a pending SIGALRM to the user handler.  We keep the interrupted
+// register context in the proc and use the handler restorer supplied by libc
+// so that the handler's ordinary return reaches rt_sigreturn.
+void
+sigdeliver(struct proc *p)
+{
+  uint64 handler;
+
+  if (p->sig_pending == 0 || p->sig_active)
+    return;
+  if ((p->sig_pending & 1) == 0)
+    return;
+  handler = p->sigalrm_handler;
+  if (handler <= 1) {
+    p->sig_pending &= ~1ULL;
+    return;
+  }
+#ifndef ARCH_LOONGARCH
+  if (walkaddr(p->pagetable, SIGTRAMP_VA) == 0) {
+    uchar *pg;
+    if (sigtramp_page == 0) {
+      pg = kalloc();
+      if (pg == 0)
+        return;
+      memset(pg, 0, PGSIZE);
+      ((uint *)pg)[0] = 0x08b00893; // li a7, SYS_rt_sigreturn
+      ((uint *)pg)[1] = 0x00000073; // ecall
+      asm volatile("fence.i" ::: "memory");
+      sigtramp_page = (uint64)pg;
+    }
+    if (mappages(p->pagetable, SIGTRAMP_VA, PGSIZE, sigtramp_page,
+                 PTE_R | PTE_X | PTE_U) != 0)
+      return;
+    sfence_vma();
+  }
+#else
+  if (p->sigalrm_restorer == 0) {
+    p->sig_pending &= ~1ULL;
+    return;
+  }
+#endif
+  p->sig_saved = *(p->trapframe);
+  p->sig_saved_valid = 1;
+  p->sig_active = 1;
+  p->sig_pending &= ~1ULL;
+#ifdef ARCH_LOONGARCH
+  p->trapframe->era = handler;
+  p->trapframe->ra = p->sigalrm_restorer;
+#else
+  p->trapframe->epc = handler;
+  p->trapframe->ra = SIGTRAMP_VA;
+#endif
+  p->trapframe->a0 = 14; // SIGALRM
+}
+
+// Called from the 10 Hz clock interrupt.  An expired alarm raises SIGALRM and
+// wakes a process blocked in a socket/select syscall so it can return -EINTR.
+void
+check_alarms(void)
+{
+  struct proc *p;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->state != UNUSED && p->alarm_expiry &&
+        ticks >= p->alarm_expiry) {
+      p->sig_pending |= 1;
+      if (p->alarm_interval)
+        p->alarm_expiry = ticks + p->alarm_interval;
+      else
+        p->alarm_expiry = 0;
+      if (p->state == SLEEPING)
+        p->state = RUNNABLE;
+    }
+    release(&p->lock);
+  }
+}
+
+int
+sigpending(void)
+{
+  struct proc *p = myproc();
+  return p && p->sig_pending;
 }

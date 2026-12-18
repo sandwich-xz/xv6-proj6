@@ -546,6 +546,16 @@ kexec(char *path, char **argv)
   uint64 old_interp_base = p->interp_base, old_interp_size = p->interp_size;
   p->pagetable = pagetable;
   p->sz = sz;
+  p->brk = sz;
+  p->sigalrm_handler = 0;
+  p->sigalrm_restorer = 0;
+  p->sigint_handler = 0;
+  p->sigint_restorer = 0;
+  p->sig_pending = 0;
+  p->alarm_expiry = 0;
+  p->alarm_interval = 0;
+  p->sig_active = 0;
+  p->sig_saved_valid = 0;
   p->interp_base = interp_base;
   p->interp_size = interp_size;
   uint64 entry = hasinterp ? interp_entry : elf.entry;

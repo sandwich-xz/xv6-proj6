@@ -85,6 +85,8 @@ usertrap(void)
   if(which_dev == 2)
     yield();
 
+  sigdeliver(p);
+
   prepare_return();
 
   // the user page table to switch to, for trampoline.S
@@ -176,6 +178,7 @@ clockintr()
     release(&tickslock);
     net_loopback_poll();
     tcp_timer();
+    check_alarms();
   }
 
   // ask for the next timer interrupt. this also clears
@@ -226,4 +229,3 @@ devintr()
     return 0;
   }
 }
-

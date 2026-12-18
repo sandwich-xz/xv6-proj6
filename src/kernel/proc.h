@@ -143,6 +143,7 @@ struct proc {
   // these are private to the process, so p->lock need not be held.
   uint64 kstack;               // Virtual address of kernel stack
   uint64 sz;                   // Size of process memory (bytes)
+  uint64 brk;                  // Linux brk() break, independent of mmap bumps
   uint64 interp_base;          // 动态链接器映射区（0 表示没有）
   uint64 interp_size;
   pagetable_t pagetable;       // User page table
@@ -155,4 +156,15 @@ struct proc {
   char cwdpath[MAXPATH];       // cwd 的文本路径（Linux getcwd 用）
   char name[16];               // Process name (debugging)
   int is_linux;                 // 是否按 Linux ABI 分发系统调用
+  // minimal Linux SIGALRM/timer support (netperf's alarm() handlers)
+  uint64 sigalrm_handler;
+  uint64 sigalrm_restorer;
+  uint64 sigint_handler;
+  uint64 sigint_restorer;
+  uint64 sig_pending;           // bit 0: SIGALRM
+  uint64 alarm_expiry;          // absolute tick; 0 = disabled
+  uint64 alarm_interval;        // ticks; 0 = one-shot
+  struct trapframe sig_saved;
+  int sig_active;
+  int sig_saved_valid;
 };

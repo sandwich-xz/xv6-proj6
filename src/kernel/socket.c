@@ -14,7 +14,7 @@
 #include "socket.h"
 #include "tcp.h"
 
-#define NSOCK 16
+#define NSOCK 64
 #define SOCKQ 8
 
 struct mbuf {
@@ -37,11 +37,15 @@ struct sock {
   int reuse;  // SO_REUSEADDR / SO_REUSEPORT
   uint rip;   // UDP 对端地址
   ushort rport; // UDP 对端端口
+  uint64 seq;   // allocation order, for choosing the newest UDP listener
 };
 
 static struct sock socks[NSOCK];
+static uint64 sockseq;
 
 int tcp_accept_ready(struct tcb *t);
+int tcp_writable(struct tcb *t);
+int tcp_port_used(ushort port);
 ushort tcp_peer_port(struct tcb *t);
 uint tcp_peer_ip(struct tcb *t);
 
@@ -67,6 +71,7 @@ sock_alloc(int proto)
   for (i = 0; i < NSOCK; i++) {
     if (!socks[i].used) {
       sock_reset(&socks[i]);
+      socks[i].seq = ++sockseq;
       socks[i].proto = proto;
       if (proto == 1) {
         socks[i].tcb = tcp_alloc();
@@ -97,10 +102,18 @@ sock_free(struct sock *s)
   s->count = 0;
   if (s->tcb) {
     tcp_close(s->tcb);
+    tcp_orphan(s->tcb);
     s->tcb = 0;
   }
   s->used = 0;
   release(&s->lock);
+}
+
+void
+sock_shutdown(struct sock *s)
+{
+  if (s && s->tcb)
+    tcp_close(s->tcb); // sends FIN; the socket remains open for reading
 }
 
 int
@@ -110,12 +123,16 @@ sock_bind(struct sock *s, ushort port)
 
   if (s == 0)
     return -1;
-  // TCP 与 UDP 的端口空间相互独立：只有同协议才检查冲突
-  for (i = 0; i < NSOCK; i++)
-    if (socks[i].used && &socks[i] != s && socks[i].lport == port &&
-        socks[i].proto == s->proto && !(s->reuse && socks[i].reuse)) {
-      return -1;
-    }
+  // TCP 的监听/已建立连接冲突由 tcp_bind 按 TCB 状态判断；这里只需检查
+  // UDP 的数据报队列。iperf3 会在已有已建立连接的 5001 端口上再 bind/listen
+  // 一个“数据流监听 socket”，套接字级检查会错误地拒绝它。
+  if (s->proto == 0) {
+    for (i = 0; i < NSOCK; i++)
+      if (socks[i].used && &socks[i] != s && socks[i].lport == port &&
+          socks[i].proto == s->proto && !(s->reuse && socks[i].reuse)) {
+        return -1;
+      }
+  }
   s->lport = port;
   if (s->tcb)
     return tcp_bind(s->tcb, port, s->reuse);
@@ -158,46 +175,65 @@ sock_deliver(ushort dport, uint srcip, ushort sport, uchar *data, uint len)
 {
   int i;
   struct mbuf *m;
+  struct sock *target = 0;
+  uint64 bestseq = 0;
 
   for (i = 0; i < NSOCK; i++) {
     struct sock *s = &socks[i];
 
     if (!s->used || s->proto != 0 || s->lport != dport)
       continue;
-
-    acquire(&s->lock);
-    if (s->count >= SOCKQ) {
-      release(&s->lock);
-      return -1;
+    // A connected UDP socket owns only its 4-tuple.  iperf3 keeps one
+    // connected data socket and opens a fresh listening socket on the same
+    // port for the next parallel stream.  Prefer an exact connected match;
+    // otherwise hand the packet to the newest unconnected listener.
+    if (s->rport != 0) {
+      if (s->rip == srcip && s->rport == sport) {
+        target = s;
+        break;
+      }
+      continue;
     }
-    release(&s->lock);
-
-    m = (struct mbuf *)kalloc();
-    if (m == 0)
-      return -1;
-    m->next = 0;
-    m->srcip = srcip;
-    m->sport = sport;
-    m->len = len;
-    memmove(m->data, data, len);
-
-    acquire(&s->lock);
-    if (s->tail)
-      s->tail->next = m;
-    else
-      s->head = m;
-    s->tail = m;
-    s->count++;
-    release(&s->lock);
-
-    wakeup(s);
-    return 0;
+    if (s->seq > bestseq) {
+      bestseq = s->seq;
+      target = s;
+    }
   }
-  return -1;
+  if (target == 0)
+    return -1;
+
+  acquire(&target->lock);
+  if (target->count >= SOCKQ) {
+    release(&target->lock);
+    return -1;
+  }
+  release(&target->lock);
+
+  m = (struct mbuf *)kalloc();
+  if (m == 0)
+    return -1;
+  m->next = 0;
+  m->srcip = srcip;
+  m->sport = sport;
+  m->len = len;
+  memmove(m->data, data, len);
+
+  acquire(&target->lock);
+  if (target->tail)
+    target->tail->next = m;
+  else
+    target->head = m;
+  target->tail = m;
+  target->count++;
+  release(&target->lock);
+
+  wakeup(target);
+  return 0;
 }
 
 int
-sock_recv(struct sock *s, uchar *dst, uint maxlen, uint *srcip, ushort *sport)
+sock_recv(struct sock *s, uchar *dst, uint maxlen, uint *srcip, ushort *sport,
+          int nonblock)
 {
   struct mbuf *m;
   uint n;
@@ -206,8 +242,17 @@ sock_recv(struct sock *s, uchar *dst, uint maxlen, uint *srcip, ushort *sport)
     return -1;
 
   acquire(&s->lock);
-  while (s->head == 0)
+  while (s->head == 0) {
+    if (nonblock) {
+      release(&s->lock);
+      return -11; // -EAGAIN
+    }
+    if (sigpending()) {
+      release(&s->lock);
+      return -4; // -EINTR
+    }
     sleep(s, &s->lock);
+  }
   m = s->head;
   s->head = m->next;
   if (s->head == 0)
@@ -291,22 +336,32 @@ sock_accept(struct sock *s)
 
 // read/write 走 FD_SOCK 时用：TCP 是流，UDP 是数据报。
 int
-sock_read(struct sock *s, uint64 addr, int n)
+sock_read(struct sock *s, uint64 addr, int n, int nonblock)
 {
-  static uchar kbuf[ETH_MTU];
+  uchar *kbuf;
   int r;
 
-  if (s == 0 || n <= 0 || n > ETH_MTU)
+  if (s == 0 || n <= 0)
+    return -1;
+  if (n > ETH_MTU)
+    n = ETH_MTU; // stream reads may return short; callers loop
+  kbuf = kalloc();
+  if (kbuf == 0)
     return -1;
   net_loopback_poll();
   if (s->proto == 1)
-    r = tcp_recv(s->tcb, kbuf, n);
+    r = tcp_recv(s->tcb, kbuf, n, nonblock);
   else
-    r = sock_recv(s, kbuf, n, 0, 0);
-  if (r < 0)
+    r = sock_recv(s, kbuf, n, 0, 0, nonblock);
+  if (r < 0) {
+    kfree(kbuf);
+    return r;
+  }
+  if (copyout(myproc()->pagetable, addr, (char *)kbuf, r) < 0) {
+    kfree(kbuf);
     return -1;
-  if (copyout(myproc()->pagetable, addr, (char *)kbuf, r) < 0)
-    return -1;
+  }
+  kfree(kbuf);
   return r;
 }
 
@@ -316,9 +371,10 @@ sock_eph_port(void)
   // 未 bind 的 UDP socket 首次发送时要自动分配本地端口，
   // 否则对端回包的目标端口是 0，永远投递不到客户端。
   for (ushort port = 32768; port < 60000; port++) {
-    int used = 0;
-    for (int i = 0; i < NSOCK; i++) {
-      if (socks[i].used && socks[i].lport == port) {
+    int used = tcp_port_used(port);
+    for (int i = 0; i < NSOCK && !used; i++) {
+      if (socks[i].used &&
+          (socks[i].lport == port || socks[i].rport == port)) {
         used = 1;
         break;
       }
@@ -330,26 +386,59 @@ sock_eph_port(void)
 }
 
 int
-sock_write(struct sock *s, uint64 addr, int n)
+sock_write(struct sock *s, uint64 addr, int n, int nonblock)
 {
-  static uchar kbuf[ETH_MTU];
-  int r;
+  uchar *kbuf;
+  int r, total = 0, chunk;
 
-  if (s == 0 || n <= 0 || n > ETH_MTU)
+  if (s == 0 || n <= 0)
     return -1;
-  if (copyin(myproc()->pagetable, (char *)kbuf, addr, n) < 0)
+  if (s->proto != 1 && n > ETH_MTU)
+    return -1;
+  kbuf = kalloc();
+  if (kbuf == 0)
     return -1;
   if (s->proto == 1) {
-    r = tcp_send(s->tcb, kbuf, n);
+    while (total < n) {
+      chunk = n - total;
+      if (chunk > ETH_MTU)
+        chunk = ETH_MTU;
+      if (copyin(myproc()->pagetable, (char *)kbuf, addr + total, chunk) < 0) {
+        kfree(kbuf);
+        return total ? total : -1;
+      }
+      r = tcp_send(s->tcb, kbuf, chunk, nonblock);
+      if (r < 0) {
+        kfree(kbuf);
+        return total ? total : r;
+      }
+      total += r;
+      if (nonblock)
+        break;
+    }
+    kfree(kbuf);
+    net_loopback_poll();
+    return total;
   } else {
-    if (s->rport == 0)
+    if (s->rport == 0) {
+      kfree(kbuf);
       return -1;
+    }
     if (s->lport == 0)
       s->lport = sock_eph_port();
+    if (s->lport == 0) {
+      kfree(kbuf);
+      return -1;
+    }
+    if (copyin(myproc()->pagetable, (char *)kbuf, addr, n) < 0) {
+      kfree(kbuf);
+      return -1;
+    }
     r = udp_send(s->lport, s->rip, s->rport, kbuf, n);
   }
+  kfree(kbuf);
   net_loopback_poll();
-  return r;
+  return r < 0 ? -1 : n;
 }
 
 // 供 select/poll 用
@@ -368,6 +457,16 @@ sock_readable(struct sock *s)
   r = s->count > 0;
   release(&s->lock);
   return r;
+}
+
+int
+sock_writable(struct sock *s)
+{
+  if (s == 0)
+    return 0;
+  if (s->tcb)
+    return tcp_writable(s->tcb);
+  return 1; // UDP sockets are writable once connected
 }
 
 // 网卡无关的队列注入：目前给 netlink 用（把合成好的应答塞进 socket 队列）。

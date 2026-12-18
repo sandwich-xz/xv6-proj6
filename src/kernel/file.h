@@ -8,6 +8,7 @@ struct file {
   char readable;
   char writable;
   char cloexec;   // close-on-exec
+  char nonblock;  // O_NONBLOCK (Linux file status flag)
   struct pipe *pipe; // FD_PIPE
   struct inode *ip;  // FD_INODE and FD_DEVICE
   uint off;          // FD_INODE

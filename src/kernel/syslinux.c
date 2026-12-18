@@ -45,6 +45,9 @@ extern uint64 sys_unlink(void);
 #define L_rseq 293
 #define L_rt_sigaction 134
 #define L_rt_sigprocmask 135
+#define L_rt_sigreturn 139
+#define L_getitimer 102
+#define L_setitimer 103
 #define L_prctl 167
 #define L_uname 160
 #define L_getpid 172
@@ -82,6 +85,17 @@ struct linux_iovec {
 
 static struct file *lfd(uint64 fd);
 
+// glibc daemon() insists that /dev/null be a character device with rdev 1:3.
+// The kernel keeps NULLDEV as its internal devsw index, so translate it only
+// when reporting metadata to Linux programs.
+static uint64
+l_rdev(int major, int minor)
+{
+  if(major == NULLDEV)
+    return (1ULL << 8) | 3;
+  return ((uint64)(major & 0xfff) << 8) | ((uint64)minor & 0xff);
+}
+
 // select/poll 的最小实现：只判断 socket 可读，没有就睡一个 tick 再返回 0。
 static void
 l_nap(void)
@@ -102,8 +116,23 @@ l_fd_readable(uint64 fd)
   return 1; // 其它 fd（控制台、管道）一律视为可读
 }
 
+int sock_writable(struct sock *s);
+void sock_shutdown(struct sock *s);
+
+static int
+l_fd_writable(uint64 fd)
+{
+  struct file *f = lfd(fd);
+  if (f == 0)
+    return 0;
+  if (f->type == FD_SOCK)
+    return sock_writable(f->sock);
+  return f->writable;
+}
+
 int udp_send(ushort sport, uint dip, ushort dport, uchar *buf, uint len);
 void sock_set_reuse(struct sock *s, int v);
+int sock_writable(struct sock *s);
 ushort sock_peer_port(struct sock *s);
 uint sock_peer_ip(struct sock *s);
 int sock_proto(struct sock *s);
@@ -112,10 +141,11 @@ void net_loopback_poll(void);
 #define L_fstatfs 44
 #define L_faccessat 48
 #define L_utimensat 88
-#define L_syslog 103
+#define L_syslog 116
 #define L_sysinfo 179
 #define L_pselect6 72
 #define L_ppoll 73
+#define L_umask 166
 #define L_socket 198
 #define L_socketpair 199
 #define L_bind 200
@@ -319,19 +349,25 @@ l_openat(char *path, int flags)
   return fd;
 }
 
-// 匿名 mmap：按需求增长 p->sz 并把新页清零，忽略 addr 提示。
+// An mmap result must be page-aligned.  Growing p->sz from an unaligned brk
+// end and then zeroing the whole containing page also wiped the tail of the
+// process heap; iperf's stream-buffer mmap made that visible.
 static uint64
 l_mmap(uint64 len)
 {
   struct proc *p = myproc();
   uint64 old = p->sz;
   uint64 need = PGROUNDUP(len);
+  uint64 base = PGROUNDUP(old);
+  uint64 extra = base - old;
 
   if (need == 0)
     need = PGSIZE;
-  if (growproc((int)need) < 0)
+  if (need > 0x7fffffffULL - extra)
     return (uint64)-1;
-  for (uint64 a = old; a < p->sz; a += PGSIZE) {
+  if (growproc((int)(extra + need)) < 0)
+    return (uint64)-1;
+  for (uint64 a = base; a < p->sz; a += PGSIZE) {
     uint64 pa = walkaddr(p->pagetable, a);
     if (pa)
 #ifdef ARCH_LOONGARCH
@@ -340,7 +376,35 @@ l_mmap(uint64 len)
       memset((void *)pa, 0, PGSIZE);
 #endif
   }
-  return old;
+  return base;
+}
+
+// MAP_FIXED anonymous mappings (the glibc loader uses these to zero BSS
+// pages over a file-backed reservation) must act on the requested address.
+static uint64
+l_mmap_anon(uint64 addr, uint64 len)
+{
+  struct proc *p = myproc();
+  uint64 need = PGROUNDUP(len);
+
+  if (need == 0)
+    need = PGSIZE;
+  if (addr != 0) {
+    uint64 base = PGROUNDDOWN(addr);
+    if (base + need <= p->sz) {
+      for (uint64 a = base; a < base + need; a += PGSIZE) {
+        uint64 pa = walkaddr(p->pagetable, a);
+        if (pa)
+#ifdef ARCH_LOONGARCH
+          memset((void *)(pa | DMWIN_MASK), 0, PGSIZE);
+#else
+          memset((void *)pa, 0, PGSIZE);
+#endif
+      }
+      return addr;
+    }
+  }
+  return l_mmap(len);
 }
 
 // 文件映射（MAP_PRIVATE 语义的快照实现）：ld.so 先用匿名 mmap 预留地址空间，
@@ -367,8 +431,14 @@ l_mmap_file(uint64 addr, uint64 len, int fd, uint64 off)
   if (addr != 0 && addr + need <= p->sz) {
     base = addr;
   } else {
-    base = p->sz;
-    if (growproc((int)need) < 0)
+    uint64 old = p->sz;
+    uint64 extra;
+
+    base = PGROUNDUP(old);
+    extra = base - old;
+    if (need > 0x7fffffffULL - extra)
+      return (uint64)-1;
+    if (growproc((int)(extra + need)) < 0)
       return (uint64)-1;
     for (uint64 a = base; a < p->sz; a += PGSIZE) {
       uint64 pa = walkaddr(p->pagetable, a);
@@ -574,7 +644,6 @@ sys_linux(uint64 num)
   uint64 a4 = p->trapframe->a4;
   uint64 a5 = p->trapframe->a5;
 
-
   switch (num) {
   case L_write: {
     struct file *f = lfd(a0);
@@ -674,20 +743,25 @@ sys_linux(uint64 num)
     kexit(((int)a0 & 0xff) << 8);
     return 0;
   case L_brk: {
-    uint64 old = p->sz;
+    uint64 old = p->brk ? p->brk : p->sz;
     if (a0 == 0)
       return old;
-    if (a0 < old)
+    // Once an mmap has bumped p->sz above the brk break, growing brk into that
+    // range would overlap the mmap.  Report the unchanged break so libc treats
+    // the request as failed and falls back to mmap.
+    if (a0 <= old || p->sz > old) {
       return old;
+    }
     if (growproc((int)(a0 - old)) < 0)
       return old;
-    return p->sz;
+    p->brk = p->sz;
+    return p->brk;
   }
   case L_mmap:
     // MAP_ANONYMOUS = 0x20；其余按文件映射处理（ld.so 加载 .so 走这条）。
     if((a3 & 0x20) == 0)
       return l_mmap_file(a0, a1, (int)a4, a5);
-    return l_mmap(a1);
+    return l_mmap_anon((a3 & 0x10) ? a0 : 0, a1);
   case L_munmap:
   case L_mprotect:
     return 0;
@@ -695,11 +769,82 @@ sys_linux(uint64 num)
   case L_set_robust_list:
     return p->pid;
   case L_rseq:
-  case L_rt_sigaction:
   case L_rt_sigprocmask:
   case L_prctl:
   case L_ioctl:
     return 0;
+  case L_rt_sigaction: {
+    uint64 sa[4] = {0, 0, 0, 0};
+    uint64 old[4] = {0, 0, 0, 0};
+    int signum = (int)a0;
+
+    if (a1 && copyin(p->pagetable, (char *)sa, a1, sizeof(sa)) < 0)
+      return -1;
+    if (signum == 14) {
+      old[0] = p->sigalrm_handler;
+      if (a1) {
+        p->sigalrm_handler = sa[0];
+        p->sigalrm_restorer = sa[2];
+      }
+    } else if (signum == 2) {
+      old[0] = p->sigint_handler;
+      if (a1) {
+        p->sigint_handler = sa[0];
+        p->sigint_restorer = sa[2];
+      }
+    }
+    if (a2 && copyout(p->pagetable, a2, (char *)old, 3 * sizeof(uint64)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_rt_sigreturn: {
+    uint64 a0;
+    if (!p->sig_saved_valid)
+      return -1;
+    *p->trapframe = p->sig_saved;
+    a0 = p->trapframe->a0;
+    p->sig_active = 0;
+    p->sig_saved_valid = 0;
+    return a0;
+  }
+  case L_getitimer: {
+    uint64 out[4];
+    uint64 rem;
+    if ((int)a0 != 0)
+      return 0;
+    rem = p->alarm_expiry > ticks ? p->alarm_expiry - ticks : 0;
+    out[0] = p->alarm_interval / 10;
+    out[1] = (p->alarm_interval % 10) * 100000;
+    out[2] = rem / 10;
+    out[3] = (rem % 10) * 100000;
+    if (a1 && copyout(p->pagetable, a1, (char *)out, sizeof(out)) < 0)
+      return -1;
+    return 0;
+  }
+  case L_setitimer: {
+    uint64 itv[4];
+    uint64 old[4];
+    uint64 rem, interval, value;
+
+    if ((int)a0 != 0)
+      return 0;
+    rem = p->alarm_expiry > ticks ? p->alarm_expiry - ticks : 0;
+    old[0] = p->alarm_interval / 10;
+    old[1] = (p->alarm_interval % 10) * 100000;
+    old[2] = rem / 10;
+    old[3] = (rem % 10) * 100000;
+    if (a2 && copyout(p->pagetable, a2, (char *)old, sizeof(old)) < 0)
+      return -1;
+    if (a1 == 0)
+      return 0;
+    if (copyin(p->pagetable, (char *)itv, a1, sizeof(itv)) < 0)
+      return -1;
+    interval = itv[0] * 10 + (itv[1] + 99999) / 100000;
+    value = itv[2] * 10 + (itv[3] + 99999) / 100000;
+    p->alarm_interval = interval;
+    p->alarm_expiry = value ? ticks + value : 0;
+    return 0;
+  }
   case 39:  // umount2
   case 40:  // mount：测试只要求返回成功；真实挂载走 xv6 自己的 mount
     return 0;
@@ -786,8 +931,10 @@ sys_linux(uint64 num)
         p->fdcloexec[(int)a0] = (arg & 1) ? 1 : 0;
       return 0;
     case 3: // F_GETFL
-      return f->readable && f->writable ? 2 : (f->writable ? 1 : 0);
+      return (f->readable && f->writable ? 2 : (f->writable ? 1 : 0)) |
+             (f->nonblock ? 0x800 : 0);
     case 4: // F_SETFL
+      f->nonblock = (arg & 0x800) ? 1 : 0;
       return 0;
     default:
       return -1;
@@ -802,12 +949,23 @@ sys_linux(uint64 num)
   case L_gettimeofday: {
     uint64 tv[2];
     uint64 t;
+    uint64 ubuf;
     acquire(&tickslock);
     t = ticks;
     release(&tickslock);
-    tv[0] = t / 100;
-    tv[1] = (t % 100) * 10000000ULL;
-    if (copyout(p->pagetable, a0, (char *)tv, sizeof(tv)) < 0)
+    // xv6's timer interrupt is 10 Hz.  struct timeval needs microseconds while
+    // struct timespec needs nanoseconds; mixing them up makes iperf's elapsed
+    // time jump by 1000x.
+    tv[0] = t / 10;
+    if (num == L_gettimeofday)
+      tv[1] = (t % 10) * 100000ULL;
+    else
+      tv[1] = (t % 10) * 100000000ULL;
+    // gettimeofday(tv, tz) takes its output in a0; clock_gettime(clk, tp)
+    // takes it in a1.  Sharing the old a0 path made iperf's clock_gettime fail
+    // and left its timespec uninitialized.
+    ubuf = (num == L_clock_gettime) ? a1 : a0;
+    if (copyout(p->pagetable, ubuf, (char *)tv, sizeof(tv)) < 0)
       return -1;
     return 0;
   }
@@ -819,10 +977,10 @@ sys_linux(uint64 num)
     char st[128];
     struct file *f;
     struct inode *ip = 0;
-    uint64 size = 0;
+    uint64 size = 0, devno = 0, inum = 0, rdev = 0;
     uint32 mode = 0x8000;
     uint64 ubuf;
-    int type;
+    int type, major = 0, minor = 0;
 
     memset(st, 0, sizeof(st));
     if (num == L_fstat) {
@@ -851,6 +1009,10 @@ sys_linux(uint64 num)
         ilock(ip);
         type = ip->type;
         size = ip->size;
+        major = ip->major;
+        minor = ip->minor;
+        devno = ip->dev;
+        inum = ip->inum;
         iunlockput(ip);
         end_op();
         goto fill;
@@ -861,6 +1023,10 @@ sys_linux(uint64 num)
       ilock(ip);
       type = ip->type;
       size = ip->size;
+      major = ip->major;
+      minor = ip->minor;
+      devno = ip->dev;
+      inum = ip->inum;
       iunlock(ip);
     } else {
       type = T_DEVICE;
@@ -875,14 +1041,15 @@ sys_linux(uint64 num)
       mode = 0x2000;
     *(uint32 *)(st + 16) = mode | 0777;
     *(uint32 *)(st + 20) = 1;
+    if(type == T_DEVICE)
+      rdev = l_rdev(major, minor);
+    *(uint64 *)(st + 32) = rdev;
     *(uint64 *)(st + 48) = size;
     // st_dev(0)/st_ino(8) 必须逐文件不同：glibc ld.so 用 (dev,ino) 判断"该库
     // 是否已加载"，全 0 会让所有依赖都匹配到主程序那个 link_map，于是库不被
     // 真正映射，报 no version information / undefined symbol（optind 等）。
-    if (ip) {
-      *(uint64 *)(st + 0) = (uint64)ip->dev;
-      *(uint64 *)(st + 8) = (uint64)ip->inum;
-    }
+    *(uint64 *)(st + 0) = devno;
+    *(uint64 *)(st + 8) = inum;
     if (copyout(p->pagetable, ubuf, st, sizeof(st)) < 0)
       return -1;
     return 0;
@@ -908,6 +1075,7 @@ sys_linux(uint64 num)
     struct inode *ip = 0;
     uint64 size = 0, inum = 0, ubuf = a4;
     uint32 nlink = 0, dev = 0;
+    uint32 rmaj = 0, rmin = 0;
     uint32 flags = (uint32)a2;
     int type = T_DEVICE;
 
@@ -933,6 +1101,8 @@ sys_linux(uint64 num)
       nlink = ip->nlink;
       inum = ip->inum;
       dev = ip->dev;
+      rmaj = ip->major;
+      rmin = ip->minor;
       iunlockput(ip);
       end_op();
       ip = 0;
@@ -944,6 +1114,8 @@ sys_linux(uint64 num)
       nlink = ip->nlink;
       inum = ip->inum;
       dev = ip->dev;
+      rmaj = ip->major;
+      rmin = ip->minor;
       iunlock(ip);
     }
 
@@ -959,7 +1131,14 @@ sys_linux(uint64 num)
     *(uint64 *)(stx + 32) = inum;
     *(uint64 *)(stx + 40) = size;
     *(uint64 *)(stx + 48) = (size + 511) / 512;
-    *(uint32 *)(stx + 140) = dev;
+    if(type == T_DEVICE && rmaj == NULLDEV){
+      rmaj = 1;
+      rmin = 3;
+    }
+    *(uint32 *)(stx + 128) = rmaj;
+    *(uint32 *)(stx + 132) = rmin;
+    *(uint32 *)(stx + 136) = dev;
+    *(uint32 *)(stx + 140) = 0;
     if(copyout(p->pagetable, ubuf, stx, sizeof(stx)) < 0)
       return -1;
     return 0;
@@ -1074,38 +1253,66 @@ sys_linux(uint64 num)
     return 0;
   }
   case L_pselect6: { // 72
-    uchar rbits[8];
-    int nfds = (int)a0, nready = 0, any = 0;
-    int nbytes = (nfds + 7) / 8;
-    uchar out[8];
+    uchar rbits[16], wbits[16], ebits[16];
+    uchar rout[16], wout[16], eout[16];
+    int nfds = (int)a0, nbytes, nready, fd;
+    uint64 ts[2], wait_ticks = 0;
+    int have_to = 0;
 
+    nbytes = (nfds + 7) / 8;
+    if (nbytes < 0)
+      return -1;
     if (nbytes > (int)sizeof(rbits))
       nbytes = sizeof(rbits);
     memset(rbits, 0, sizeof(rbits));
-    memset(out, 0, sizeof(out));
-    if (a1 && nbytes > 0 && copyin(p->pagetable, (char *)rbits, a1, nbytes) < 0)
-      return -1;
-    for (int fd = 0; fd < nfds && fd < NOFILE; fd++) {
-      if (!(rbits[fd / 8] & (1 << (fd % 8))))
-        continue;
-      any = 1;
-      if (l_fd_readable(fd)) {
-        out[fd / 8] |= 1 << (fd % 8);
-        nready++;
+    memset(wbits, 0, sizeof(wbits));
+    memset(ebits, 0, sizeof(ebits));
+    if (nbytes > 0) {
+      if (a1 && copyin(p->pagetable, (char *)rbits, a1, nbytes) < 0)
+        return -1;
+      if (a2 && copyin(p->pagetable, (char *)wbits, a2, nbytes) < 0)
+        return -1;
+      if (a3 && copyin(p->pagetable, (char *)ebits, a3, nbytes) < 0)
+        return -1;
+    }
+    if (a4) {
+      if (copyin(p->pagetable, (char *)ts, a4, sizeof(ts)) < 0)
+        return -1;
+      have_to = 1;
+      wait_ticks = ts[0] * 10 + (ts[1] + 99999999) / 100000000;
+    }
+    for (;;) {
+      if (p->sig_pending)
+        return -4;
+      memset(rout, 0, sizeof(rout));
+      memset(wout, 0, sizeof(wout));
+      memset(eout, 0, sizeof(eout));
+      nready = 0;
+      for (fd = 0; fd < nfds && fd < NOFILE; fd++) {
+        if (rbits[fd / 8] & (1 << (fd % 8)) && l_fd_readable(fd)) {
+          rout[fd / 8] |= 1 << (fd % 8);
+          nready++;
+        }
+        if (wbits[fd / 8] & (1 << (fd % 8)) && l_fd_writable(fd)) {
+          wout[fd / 8] |= 1 << (fd % 8);
+          nready++;
+        }
       }
-    }
-    if (!any)
-      return 0;
-
-    if (nready == 0) {
+      if (nready > 0)
+        break;
+      if (have_to && wait_ticks == 0)
+        break;
       l_nap();
-      return 0;
+      if (have_to && wait_ticks > 0)
+        wait_ticks--;
     }
-    if (a1 && copyout(p->pagetable, a1, (char *)out, nbytes) < 0)
-      return -1;
-    if (a2) {
-      memset(out, 0, sizeof(out));
-      if (copyout(p->pagetable, a2, (char *)out, nbytes) < 0)
+
+    if (nbytes > 0) {
+      if (a1 && copyout(p->pagetable, a1, (char *)rout, nbytes) < 0)
+        return -1;
+      if (a2 && copyout(p->pagetable, a2, (char *)wout, nbytes) < 0)
+        return -1;
+      if (a3 && copyout(p->pagetable, a3, (char *)eout, nbytes) < 0)
         return -1;
     }
     return nready;
@@ -1127,12 +1334,14 @@ sys_linux(uint64 num)
     if (copyin(p->pagetable, (char *)pfd, a0, nfds * (int)sizeof(pfd[0])) < 0)
       return -1;
     if (a2) {
-      if (copyin(p->pagetable, (char *)ts, a2, sizeof(ts)) == (int)sizeof(ts)) {
+      if (copyin(p->pagetable, (char *)ts, a2, sizeof(ts)) == 0) {
         have_to = 1;
         ms = (int)(ts[0] * 1000 + ts[1] / 1000000);
       }
     }
     for (;;) {
+      if (p->sig_pending)
+        return -4;
       n = 0;
       for (i = 0; i < nfds; i++) {
         pfd[i].revents = 0;
@@ -1147,7 +1356,7 @@ sys_linux(uint64 num)
         break;
       l_nap();
       if (have_to)
-        ms -= 10;
+        ms -= 100; // l_nap sleeps one 10 Hz tick
     }
     if (copyout(p->pagetable, a0, (char *)pfd, nfds * (int)sizeof(pfd[0])) < 0)
       return -1;
@@ -1155,14 +1364,17 @@ sys_linux(uint64 num)
   }
   case L_socket: { // 41
     struct sock *sk;
+    int stype = (int)a1;
+    int base = stype & 0xf;
     if ((int)a0 == 16)
       sk = sock_alloc(2); // AF_NETLINK：给 glibc getifaddrs 用
     else
-      sk = sock_alloc((int)a1 == 1 ? 1 : 0);
+      sk = sock_alloc(base == 1 ? 1 : 0);
     struct file *f;
     int fd;
-    if (sk == 0)
+    if (sk == 0) {
       return -1;
+    }
     if ((f = filealloc()) == 0) {
       sock_free(sk);
       return -1;
@@ -1172,10 +1384,13 @@ sys_linux(uint64 num)
     f->sock = sk;
     f->readable = 1;
     f->writable = 1;
+    f->nonblock = (stype & 0x800) ? 1 : 0;
+    f->cloexec = (stype & 0x80000) ? 1 : 0;
     if ((fd = fdalloc(f)) < 0) {
       fileclose(f);
       return -1;
     }
+    p->fdcloexec[fd] = f->cloexec;
     return fd;
   }
   case L_bind: { // 200
@@ -1206,7 +1421,12 @@ sys_linux(uint64 num)
       return -1;
     if (l_parse_sockaddr(a1, &ip, &port) < 0)
       return -1;
-    return sock_connect(f->sock, ip, port);
+    {
+      int r = sock_connect(f->sock, ip, port);
+      if (r < 0 && p->sig_pending)
+        return -4;
+      return r;
+    }
   }
   case L_accept: { // 202
     struct file *f = lfd(a0);
@@ -1217,7 +1437,7 @@ sys_linux(uint64 num)
       return -1;
     ns = sock_accept(f->sock);
     if (ns == 0)
-      return -1;
+      return p->sig_pending ? -4 : -1;
     if ((nf = filealloc()) == 0) {
       sock_free(ns);
       return -1;
@@ -1267,7 +1487,7 @@ sys_linux(uint64 num)
       n = (int)a2;
       if (n <= 0)
         return -1;
-      return sock_write(f->sock, a1, n);
+      return sock_write(f->sock, a1, n, f->nonblock);
     }
     if (l_parse_sockaddr(a4, &ip, &port) < 0)
       return -1;
@@ -1276,9 +1496,12 @@ sys_linux(uint64 num)
       return -1;
     if (copyin(p->pagetable, (char *)kbuf, a1, n) < 0)
       return -1;
-    n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
-    net_loopback_poll();
-    return n;
+    {
+      int sent = n;
+      n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
+      net_loopback_poll();
+      return n < 0 ? -1 : sent;
+    }
   }
   case L_sendmsg: { // 211
     struct file *f = lfd(a0);
@@ -1307,7 +1530,7 @@ sys_linux(uint64 num)
       return (int)iov[1];
     }
     if (mh[0] == 0)
-      return sock_write(f->sock, iov[0], (int)iov[1]);
+      return sock_write(f->sock, iov[0], (int)iov[1], f->nonblock);
     {
       uint ip = 0;
       ushort port = 0;
@@ -1319,9 +1542,12 @@ sys_linux(uint64 num)
         return -1;
       if (copyin(p->pagetable, (char *)kbuf, iov[0], n) < 0)
         return -1;
-      n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
-      net_loopback_poll();
-      return n;
+      {
+        int sent = n;
+        n = udp_send(sock_port(f->sock), ip, port, kbuf, n);
+        net_loopback_poll();
+        return n < 0 ? -1 : sent;
+      }
     }
   }
   case L_recvmsg: { // 212
@@ -1330,7 +1556,7 @@ sys_linux(uint64 num)
     static uchar kbuf[2048];
     uint srcip = 0;
     ushort sport = 0;
-    int n;
+    int n, nb;
     if (f == 0 || f->type != FD_SOCK)
       return -1;
     if (copyin(p->pagetable, (char *)mh, a1, 56) < 0)
@@ -1342,13 +1568,20 @@ sys_linux(uint64 num)
       return -1;
     if (n > (int)sizeof(kbuf))
       n = sizeof(kbuf);
+    nb = f->nonblock || (((int)a2 & 0x40) != 0);
+    if (sock_proto(f->sock) == 1) {
+      // TCP is a stream, not in the UDP mbuf queue.
+      if (((int)a2 & 0x40) && !sock_readable(f->sock))
+        return -11;
+      return sock_read(f->sock, iov[0], n, nb);
+    }
     // MSG_DONTWAIT(0x40)：没数据就返回 -EAGAIN，不能睡着
     if (((int)a2 & 0x40) && !sock_readable(f->sock))
       return -11;
     net_loopback_poll();
-    n = sock_recv(f->sock, kbuf, n, &srcip, &sport);
+    n = sock_recv(f->sock, kbuf, n, &srcip, &sport, nb);
     if (n < 0)
-      return -1;
+      return n;
     if (copyout(p->pagetable, iov[0], (char *)kbuf, n) < 0)
       return -1;
     if (mh[0]) {
@@ -1366,7 +1599,7 @@ sys_linux(uint64 num)
     static uchar kbuf[2048];
     uint srcip = 0;
     ushort sport = 0;
-    int n;
+    int n, nb;
 
     if (f == 0 || f->type != FD_SOCK)
       return -1;
@@ -1375,10 +1608,16 @@ sys_linux(uint64 num)
       return -1;
     if (n > (int)sizeof(kbuf))
       n = sizeof(kbuf);
+    nb = f->nonblock || (((int)a3 & 0x40) != 0);
+    if (sock_proto(f->sock) == 1) {
+      if (((int)a3 & 0x40) && !sock_readable(f->sock))
+        return -11;
+      return sock_read(f->sock, a1, n, nb);
+    }
     net_loopback_poll();
-    n = sock_recv(f->sock, kbuf, n, &srcip, &sport);
+    n = sock_recv(f->sock, kbuf, n, &srcip, &sport, nb);
     if (n < 0)
-      return -1;
+      return n;
     if (copyout(p->pagetable, a1, (char *)kbuf, n) < 0)
       return -1;
     if (a4)
@@ -1392,12 +1631,18 @@ sys_linux(uint64 num)
     int val = 0;
     if (f && f->type == FD_SOCK && (int)a1 == 1 &&
         ((int)a2 == 2 || (int)a2 == 15) && a3 &&
-        copyin(p->pagetable, (char *)&val, a3, sizeof(val)) == (int)sizeof(val))
+        copyin(p->pagetable, (char *)&val, a3, sizeof(val)) == 0)
       sock_set_reuse(f->sock, val);
     return 0;
   }
-  case L_shutdown:   // 210
+  case L_shutdown: { // 210
+    struct file *f = lfd(a0);
+    if (f == 0 || f->type != FD_SOCK)
+      return -1;
+    if ((int)a1 != 0)
+      sock_shutdown(f->sock);
     return 0;
+  }
   case L_getsockopt: { // 209
     int v = 0, len = 4;
     struct file *gf = lfd(a0);
@@ -1418,17 +1663,14 @@ sys_linux(uint64 num)
       return -1;
     return 0;
   }
-  case 101: // nanosleep
-  case 115: { // clock_nanosleep
+  case 101: // nanosleep(req, rem)
+  case 115: { // clock_nanosleep(clockid, flags, req, rem)
     uint64 ts[2];
-    if (a0 && copyin(p->pagetable, (char *)ts, a0, sizeof(ts)) == (int)sizeof(ts)) {
-      uint ms = (uint)(ts[0] * 1000 + ts[1] / 1000000);
-      while (ms > 0) {
-        uint step = ms > 10 ? 10 : ms;
-        for (uint k = 0; k < step; k++)
-          l_nap();
-        ms -= step;
-      }
+    uint64 uptr = (num == 101) ? a0 : a2;
+    if (uptr && copyin(p->pagetable, (char *)ts, uptr, sizeof(ts)) == 0) {
+      uint64 ticks = ts[0] * 10 + (ts[1] + 99999999) / 100000000;
+      while (ticks-- > 0)
+        l_nap();
     }
     return 0;
   }
@@ -1495,7 +1737,7 @@ sys_linux(uint64 num)
   case L_sysinfo: { // 179
     uchar si[128];
     memset(si, 0, sizeof(si));
-    *(uint64 *)(si + 0) = (uint64)ticks / 100;  // uptime
+    *(uint64 *)(si + 0) = (uint64)ticks / 10;  // uptime (10 Hz ticks)
     *(uint64 *)(si + 16) = 128ULL * 1024 * 1024; // totalram
     *(uint64 *)(si + 24) = 96ULL * 1024 * 1024;  // freeram
     if (a0 && copyout(p->pagetable, a0, (char *)si, sizeof(si)) < 0)
@@ -1601,6 +1843,8 @@ sys_linux(uint64 num)
     return n;
   }
   case L_prlimit64:
+    return 0;
+  case L_umask:
     return 0;
   case L_getrandom: {
     char r[8] = {1, 2, 3, 4, 5, 6, 7, 8};
