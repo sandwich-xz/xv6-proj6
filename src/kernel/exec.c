@@ -38,6 +38,7 @@ kexec(char *path, char **argv)
   char interp[MAXPATH];
   int hasinterp = 0;
   uint64 interp_entry = 0, interp_base = 0, interp_size = 0;
+  uint64 sz1;
 
   begin_op();
 
@@ -178,8 +179,14 @@ kexec(char *path, char **argv)
   // PIE 主程序（ET_DYN, p_vaddr 从 0 起）给一个装载基址，和 Linux 一致；
   // 直接映射到 0 会让 ld.so 在低位地址上算错。
   uint64 main_shift = 0;
+  int seen_load = 0;
+  uint64 load_min = ~0ULL, load_max = 0;  // page-aligned loadable range
   if(elf.type == 3)
     main_shift = 0x10000;
+
+  // First pass: read PT_INTERP and find the page range actually covered by
+  // PT_LOAD.  LoongArch Linux ELF images are linked near 0x120000000;
+  // mapping the huge hole below that address would exhaust physical memory.
   for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
     if(vfs_readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
       goto bad;
@@ -196,24 +203,69 @@ kexec(char *path, char **argv)
       continue;
     if(ph.memsz < ph.filesz)
       goto bad;
-    if(ph.vaddr + ph.memsz < ph.vaddr)
+    if(ph.vaddr + ph.memsz < ph.vaddr ||
+       ph.vaddr + ph.memsz + main_shift < ph.vaddr)
       goto bad;
-    // Linux 允许 p_vaddr 非页对齐（只要与 p_offset 同余），
-    // 这里按页向下取整映射，段内容仍写在 ph.vaddr 处。
-    uint64 sz1;
-    if(first_load_va == 0){
-      first_load_va = ph.vaddr;
+    if(!seen_load){
+      seen_load = 1;
+      first_load_va = ph.vaddr + main_shift;
       first_load_off = ph.off;
     }
-    if((sz1 = uvmalloc(pagetable, sz, PGROUNDUP(ph.vaddr + main_shift + ph.memsz), flags2perm(ph.flags))) == 0)
+    {
+      uint64 start = PGROUNDDOWN(ph.vaddr + main_shift);
+      uint64 end = PGROUNDUP(ph.vaddr + main_shift + ph.memsz);
+      if(start < load_min)
+        load_min = start;
+      if(end > load_max)
+        load_max = end;
+    }
+  }
+  if(!seen_load)
+    goto bad;
+
+  // Map the union range once.  The loader that follows writes only the file
+  // backed bytes; pages and BSS gaps are zero from uvmalloc.
+  if((sz1 = uvmalloc(pagetable, load_min, load_max, PTE_X)) == 0)
+    goto bad;
+  sz = load_max;
+
+  // Second pass: actually copy the segment contents.
+  for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
+    if(vfs_readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
       goto bad;
-    sz = sz1;
+    if(ph.type != ELF_PROG_LOAD)
+      continue;
     iunlock(ip);
     if(loadseg(pagetable, ph.vaddr + main_shift, ip, ph.off, ph.filesz) < 0){
       ilock(ip);
       goto bad;
     }
     ilock(ip);
+  }
+
+  // Third pass: restore each segment's exact permissions.  The union mapping
+  // above starts as non-writable so the gap below a high load address is never
+  // mapped, but text must remain read-only for copyout() to reject it.
+  for(i=0, off=elf.phoff; i<elf.phnum; i++, off+=sizeof(ph)){
+    if(vfs_readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
+      goto bad;
+    if(ph.type != ELF_PROG_LOAD)
+      continue;
+    uint64 start = PGROUNDDOWN(ph.vaddr + main_shift);
+    uint64 end = PGROUNDUP(ph.vaddr + main_shift + ph.memsz);
+    for(uint64 a = start; a < end; a += PGSIZE){
+      pte_t *pte = walk(pagetable, a, 0);
+      if(pte == 0)
+        continue;
+#ifdef ARCH_RISCV
+      *pte = (*pte & ~(PTE_R|PTE_W|PTE_X|PTE_U)) |
+             PTE_R | PTE_U | flags2perm(ph.flags);
+#else
+      *pte &= ~(PTE_W | PTE_D);
+      if(ph.flags & 0x2)
+        *pte |= PTE_W | PTE_D;
+#endif
+    }
   }
   iunlockput(ip);
   end_op();
@@ -317,8 +369,10 @@ kexec(char *path, char **argv)
   // Use the rest as the user stack.
   sz = PGROUNDUP(sz);
   // Linux 程序（尤其 shell）栈需求远大于 xv6 用户程序
-  int nstack = hasinterp ? USERSTACK : 8;
-  uint64 sz1;
+  // Native xv6 programs keep the usual one-page stack.  Linux ABI programs
+  // (static, high load address) need a larger stack for exec/argv.
+  int linux_abi = hasinterp || first_load_va >= 0x10000 || elf.entry >= 0x10000;
+  int nstack = hasinterp ? USERSTACK : (linux_abi ? 8 : USERSTACK);
   if((sz1 = uvmalloc(pagetable, sz, sz + (nstack+1)*PGSIZE, PTE_W)) == 0)
     goto bad;
   sz = sz1;

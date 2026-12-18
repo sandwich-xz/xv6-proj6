@@ -506,10 +506,13 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
     return 0;
   va = PGROUNDDOWN(va);
   if(ismapped(pagetable, va)) {
-    // 已映射但不是写权限：把它升级成可写（Linux 程序常把 .data/.bss 混在
-    // 只读段页里，写进去就会 store page fault）。
+    // Linux 程序常把 .data/.bss 混在只读段页里，写进去会 store page fault，
+    // 仅对 Linux ABI 进程补权限。原生 xv6 进程的 guard page 必须保持不可访问，
+    // 否则 usertests 的 stacktest/nowrite 会被错误地“修复”。
+    if(!p->is_linux)
+      return 0;
     pte_t *pte;
-    if((pte = walk(pagetable, va, 0)) != 0 && (*pte & PTE_V)){
+    if((pte = walk(pagetable, va, 0)) != 0 && (*pte & PTE_V) && (*pte & PTE_U)){
       uint64 fl = PTE_U | PTE_R | PTE_X;
       if(!read)
         fl |= PTE_W;

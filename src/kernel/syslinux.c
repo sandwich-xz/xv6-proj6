@@ -6,6 +6,7 @@
 #include "riscv.h"
 #include "defs.h"
 #include "param.h"
+#include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
 #include "sleeplock.h"
@@ -332,7 +333,11 @@ l_mmap(uint64 len)
   for (uint64 a = old; a < p->sz; a += PGSIZE) {
     uint64 pa = walkaddr(p->pagetable, a);
     if (pa)
+#ifdef ARCH_LOONGARCH
+      memset((void *)(pa | DMWIN_MASK), 0, PGSIZE);
+#else
       memset((void *)pa, 0, PGSIZE);
+#endif
   }
   return old;
 }
@@ -367,7 +372,11 @@ l_mmap_file(uint64 addr, uint64 len, int fd, uint64 off)
     for (uint64 a = base; a < p->sz; a += PGSIZE) {
       uint64 pa = walkaddr(p->pagetable, a);
       if (pa)
+#ifdef ARCH_LOONGARCH
+        memset((void *)(pa | DMWIN_MASK), 0, PGSIZE);
+#else
         memset((void *)pa, 0, PGSIZE);
+#endif
     }
   }
 
