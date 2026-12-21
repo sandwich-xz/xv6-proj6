@@ -14,7 +14,10 @@ static ushort ip_id;
 // 环回队列：目的地址是本机的包不直接递归调用 ip_input，
 // 否则会在持有 tcb 锁时重入 tcp_input，导致 acquire 死锁。
 // 统一入队，由时钟中断里 net_loopback_poll() 投递。
-#define LBQ 16
+// iperf 的 -P 5 并行流以及控制/数据两条 TCP 连接会在一轮系统调用内突发
+// 多个段；16 格在满载时可能悄悄丢掉最后一段数据或 FIN，导致 iperf3
+// 报 "control socket has closed unexpectedly"。留足突发余量。
+#define LBQ 128
 static struct {
   uchar buf[1600];
   uint len;

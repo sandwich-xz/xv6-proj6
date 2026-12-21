@@ -65,6 +65,13 @@ trapinithart(void)
 {
   // user programs (musl/glibc/Lua) and libgcc_s use the FPU/LSX unit.
   w_csr_euen(r_csr_euen() | EUEN_FPE | EUEN_SXE);
+  // trapinit() only runs on the boot hart.  Each hart has its own exception
+  // entry CSRs; deferring them left secondary harts with TLBRENTRY=0.  The
+  // first TLB refill while touching their high kernel stack then jumped to
+  // address 0 while still holding the process lock, wedging every hart.
+  w_csr_eentry((uint64)kernelvec);
+  w_csr_tlbrentry((uint64)handle_tlbr);
+  w_csr_merrentry((uint64)handle_merr);
 }
 
 void

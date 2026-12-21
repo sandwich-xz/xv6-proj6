@@ -64,6 +64,7 @@ struct tcb {
   int tx_pending;
   int tx_time;
   int tx_tries;
+  int fin_pending; // close() 等最后一个数据段 ACK 后再发送 FIN
 
   struct spinlock lock;
 
@@ -401,14 +402,20 @@ void
 tcp_close(struct tcb *t)
 {
   acquire(&t->lock);
-  if (t->state == T_ESTAB) {
-    tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
-    tcp_tx_track(t, 0, F_FIN | F_ACK);
-    t->state = T_FIN_WAIT1;
-  } else if (t->state == T_CLOSE_WAIT) {
-    tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
-    tcp_tx_track(t, 0, F_FIN | F_ACK);
-    t->state = T_LAST_ACK;
+  if (t->state == T_ESTAB || t->state == T_CLOSE_WAIT) {
+    if (t->tx_pending) {
+      // 最后一个数据段还没收到 ACK。此时不能直接发送 FIN：tcp_tx_track
+      // 会覆盖它的重传记录；万一末段（例如 iperf3 的最终控制消息）丢失，
+      // 就再也无法重传，对端只收到 FIN 而返回 EOF。等 ACK 到达后，
+      // tcp_ack_all() 再发 FIN。
+      t->fin_pending = 1;
+    } else {
+      int est = (t->state == T_ESTAB);
+
+      tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
+      tcp_tx_track(t, 0, F_FIN | F_ACK);
+      t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+    }
   } else if (t->state == T_LISTEN) {
     t->state = T_CLOSED;
   }
@@ -451,10 +458,23 @@ tcp_listener(ushort lport)
 static void
 tcp_ack_all(struct tcb *t, uint ack)
 {
+  uint txend;
+
   if (ack > t->snd_una)
     t->snd_una = ack;
-  if (t->tx_pending && ack >= t->txseq + t->txlen + ((t->txflags & (F_SYN | F_FIN)) ? 1 : 0)) {
+  txend = t->txseq + t->txlen + ((t->txflags & (F_SYN | F_FIN)) ? 1 : 0);
+  if (t->tx_pending && ack >= txend) {
     t->tx_pending = 0;
+    if (t->fin_pending) {
+      t->fin_pending = 0;
+      if (t->state == T_ESTAB || t->state == T_CLOSE_WAIT) {
+        int est = (t->state == T_ESTAB);
+
+        tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
+        tcp_tx_track(t, 0, F_FIN | F_ACK);
+        t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+      }
+    }
     wakeup(t);
   }
 }
@@ -565,28 +585,34 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     return;
   }
 
-  if (datalen > 0 && seq == t->rcv_nxt) {
-    uint n = datalen;
-
-    if (t->rxlen + n > TCP_RXBUF)
-      n = TCP_RXBUF - t->rxlen;
-    memmove(t->rx + t->rxlen, p + doff, n);
-    t->rxlen += n;
-    t->rcv_nxt += datalen;
-    tcp_send_seg(t, F_ACK, 0, 0);
-    wakeup(t);
-  } else if (datalen > 0) {
-    tcp_send_seg(t, F_ACK, 0, 0); // 乱序先丢弃，回 ACK 让对端重发
+  if (datalen > 0) {
+    // 只接收完整落在 rcv_nxt 且能全部放进接收缓冲的数据。缓冲不够时
+    // 拒绝整段并保持 rcv_nxt 不变，让发送方重传；不能截断后仍把
+    // rcv_nxt 前进 datalen（会永久丢失尾部数据并回 ACK 让对端停止重传）。
+    if (seq == t->rcv_nxt && t->rxlen + datalen <= TCP_RXBUF) {
+      memmove(t->rx + t->rxlen, p + doff, datalen);
+      t->rxlen += datalen;
+      t->rcv_nxt += datalen;
+      wakeup(t);
+    }
   }
 
   if (flags & F_FIN) {
-    t->rcv_nxt += 1;
-    tcp_send_seg(t, F_ACK, 0, 0);
-    if (t->state == T_ESTAB)
-      t->state = T_CLOSE_WAIT;
-    else if (t->state == T_FIN_WAIT1 || t->state == T_FIN_WAIT2)
-      t->state = T_TIME_WAIT;
-    wakeup(t);
+    // FIN 只有正好落在当前 rcv_nxt 才算有效。丢失的末段会让 FIN 的序号
+    // 超前；若此时直接进入 CLOSE_WAIT，tcp_recv 会先返回 EOF，应用就
+    // 拿不到仍在重传路径上的最后一条数据（iperf3 的最终结果）。
+    if (seq + datalen == t->rcv_nxt) {
+      t->rcv_nxt += 1;
+      if (t->state == T_ESTAB)
+        t->state = T_CLOSE_WAIT;
+      else if (t->state == T_FIN_WAIT1 || t->state == T_FIN_WAIT2)
+        t->state = T_TIME_WAIT;
+      wakeup(t);
+    }
+  }
+
+  if (datalen > 0 || (flags & F_FIN)) {
+    tcp_send_seg(t, F_ACK, 0, 0); // 回 ACK；若数据/FIN 被拒绝，对端会重传
   }
 
   if (t->state == T_FIN_WAIT1 && t->tx_pending == 0)
