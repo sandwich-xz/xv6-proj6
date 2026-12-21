@@ -1004,7 +1004,7 @@ sys_linux(uint64 num)
   case L_fstat: {
     // Linux struct stat（riscv64）：st_mode 在 16，st_size 在 48
     char st[128];
-    struct file *f;
+    struct file *f = 0;
     struct inode *ip = 0;
     uint64 size = 0, devno = 0, inum = 0, rdev = 0;
     uint32 mode = 0x8000;
@@ -1016,7 +1016,10 @@ sys_linux(uint64 num)
       if ((f = lfd(a0)) == 0)
         return -1;
       ubuf = a1;
-      ip = f->ip;
+      // FD_PIPE/FD_SOCK leave f->ip stale from a previously reused file struct.
+      // Only inode-backed file objects have an inode to lock.
+      if (f->type == FD_INODE || f->type == FD_DEVICE)
+        ip = f->ip;
     } else {
       char path[MAXPATH];
       if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
@@ -1028,7 +1031,8 @@ sys_linux(uint64 num)
       if (path[0] == 0) {
         if ((f = lfd(a0)) == 0)
           return -1;
-        ip = f->ip;
+        if (f->type == FD_INODE || f->type == FD_DEVICE)
+          ip = f->ip;
       } else {
         begin_op();
         if ((ip = namei(path)) == 0) {
@@ -1066,6 +1070,10 @@ sys_linux(uint64 num)
       mode = 0x4000;
     else if (type == T_FILE)
       mode = 0x8000;
+    else if (ip == 0 && f && f->type == FD_PIPE)
+      mode = 0x1000; // S_IFIFO
+    else if (ip == 0 && f && f->type == FD_SOCK)
+      mode = 0xC000; // S_IFSOCK
     else
       mode = 0x2000;
     *(uint32 *)(st + 16) = mode | 0777;

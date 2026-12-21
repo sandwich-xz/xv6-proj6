@@ -1,0 +1,23 @@
+P7 panic: ilock root cause and fix (2026-12-21)
+
+Symptom: glibc libctest entered entry-static.exe fscanf and panicked in ilock.
+Diagnostic: G15STAT num=79 (newfstatat/fstatat) a0=3, path="", ubuf=14f368;
+ lfd() gave FD_INODE (type=1) with f->ip=0x80293ef0, inode 68, ref=0, type=0, valid=0.
+G15ILOCK ...
+Fix: FD_PIPE/FD_SOCK reuse a file struct whose f->ip was stale (filealloc did not clear
+ it); fstat/fstatat AT_EMPTY_PATH used f->ip without checking f->type. 1) filealloc now
+ sets f->ip=0; 2) Linux fstat only loads f->ip for FD_INODE/FD_DEVICE; 3) stat mode for
+ pipes/sockets is FIFO/SOCK.
+
+Before: with debug kernel glibc libctest panicked at fscanf after only 8 test ENDs.
+After:  targeted glibc libctest no longer panics; reached 189 test END markers / 67 FAIL
+        before the diagnostic root's short libctest timeout (300s) fired at
+        pthread_robust_detach. fscanf itself now finishes with status 1 (as a test
+        failure, not a kernel panic). The group is still timedout=1 with that short
+        root; a longer/official 2400s timeout run has not been done.
+Evidence logs: p7-rv-glibc-libctest.log (after), p7-ilock-debug-trace.log,
+p7-ilock-stat-before.log, p7-ilock-panic-before.log (before/diagnostic).
+
+Regressions after make all (top-level artifacts):
+- RV usertests -q: ALL TESTS PASSED (p7-usertests-riscv.log)
+- LA glibc iperf: 6/6 success, timedout=0, 38s (p7-la-glibc-iperf.log)

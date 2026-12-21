@@ -36,6 +36,7 @@ filealloc(void)
   for(f = ftable.file; f < ftable.file + NFILE; f++){
     if(f->ref == 0){
       f->ref = 1;
+      f->ip = 0; // FD_PIPE/FD_SOCK must not retain a reused inode pointer
       f->sock = 0;
       f->nonblock = 0;
       f->cloexec = 0;
