@@ -1,0 +1,192 @@
+
+OpenSBI v1.3
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|___/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 3
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : sifive_test
+Platform Shutdown Device  : sifive_test
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 342 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 86 KB
+Firmware Heap Offset      : 0x4c000
+Firmware Heap Size        : 38 KB (total), 2 KB (reserved), 9 KB (used), 26 KB (free)
+Firmware Scratch Size     : 4096 B (total), 760 B (used), 3336 B (free)
+Runtime SBI Version       : 1.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 2
+Domain0 HARTs             : 0*,1*,2*
+Domain0 Region00          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region01          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region02          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region03          : 0x0000000000000000-0xffffffffffffffff M: (R,W,X) S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 2
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : time,sstc
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 4
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Count      : 16
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:56 ip 10.0.2.15
+hart 0 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok rtt=3335 ticks
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 1 scripts in /mnt/musl
+autorun: running iperf_testcode
+#### OS COMP TEST GROUP START iperf-musl ####
+====== iperf BASIC_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32769 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-2.00   sec  18.9 MBytes  79.2 Mbits/sec  13561  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec  18.9 MBytes  79.2 Mbits/sec  0.000 ms  0/13561 (0%)  sender
+[  5]   0.00-2.10   sec   244 KBytes   951 Kbits/sec  0.104 ms  12662/12833 (99%)  receiver
+
+iperf Done.
+====== iperf BASIC_UDP end: success ======
+
+====== iperf BASIC_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf BASIC_TCP end: success ======
+
+====== iperf PARALLEL_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32772 connected to 127.0.0.1 port 5001
+[  7] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[  9] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[ 11] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ 13] local 127.0.0.1 port 32776 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  4379  
+[  7]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  4379  
+[  9]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  4379  
+[ 11]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  4379  
+[ 13]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  4379  
+[SUM]   0.00-2.00   sec  30.5 MBytes   128 Mbits/sec  21895  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  0.000 ms  0/4379 (0%)  sender
+[  5]   0.00-2.10   sec   255 KBytes   996 Kbits/sec  4.906 ms  3971/4150 (96%)  receiver
+[  7]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  0.000 ms  0/4379 (0%)  sender
+[  7]   0.00-2.10   sec   255 KBytes   996 Kbits/sec  0.004 ms  3971/4150 (96%)  receiver
+[  9]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  0.000 ms  0/4379 (0%)  sender
+[  9]   0.00-2.10   sec   255 KBytes   996 Kbits/sec  8.296 ms  3970/4149 (96%)  receiver
+[ 11]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  0.000 ms  0/4379 (0%)  sender
+[ 11]   0.00-2.10   sec   254 KBytes   990 Kbits/sec  0.000 ms  3971/4149 (96%)  receiver
+[ 13]   0.00-2.00   sec  6.10 MBytes  25.6 Mbits/sec  0.000 ms  0/4379 (0%)  sender
+[ 13]   0.00-2.10   sec   254 KBytes   990 Kbits/sec  0.229 ms  3971/4149 (96%)  receiver
+[SUM]   0.00-2.00   sec  30.5 MBytes   128 Mbits/sec  0.000 ms  0/21895 (0%)  sender
+[SUM]   0.00-2.10   sec  1.24 MBytes  4.97 Mbits/sec  2.687 ms  19854/20747 (91%)  receiver
+
+iperf Done.
+====== iperf PARALLEL_UDP end: success ======
+
+====== iperf PARALLEL_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[  7] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[  9] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ 11] local 127.0.0.1 port 32776 connected to 127.0.0.1 port 5001
+[ 13] local 127.0.0.1 port 32777 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+[  7]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+[  9]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+[ 11]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+[ 13]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0   0.00 Bytes       
+[SUM]   0.00-2.00   sec  24.4 KBytes   100 Kbits/sec    0             
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+[  7]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[  7]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+[  9]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[  9]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+[ 11]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[ 11]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+[ 13]   0.00-2.00   sec  4.88 KBytes  20.0 Kbits/sec    0             sender
+[ 13]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+[SUM]   0.00-2.00   sec  24.4 KBytes   100 Kbits/sec    0             sender
+[SUM]   0.00-2.00   sec  19.5 KBytes  80.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf PARALLEL_TCP end: success ======
+
+====== iperf REVERSE_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  5] local 127.0.0.1 port 32779 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec   220 KBytes   899 Kbits/sec  10.648 ms  12653/12807 (99%)  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.10   sec  18.8 MBytes  75.1 Mbits/sec  0.000 ms  0/13498 (0%)  sender
+[  5]   0.00-2.00   sec   220 KBytes   899 Kbits/sec  10.648 ms  12653/12807 (99%)  receiver
+
+iperf Done.
+====== iperf REVERSE_UDP end: success ======
+
+====== iperf REVERSE_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  5] local 127.0.0.1 port 32780 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.10   sec  4.88 KBytes  19.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  3.91 KBytes  16.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf REVERSE_TCP end: success ======
+
+#### OS COMP TEST GROUP END iperf-musl ####
+autorun: done iperf_testcode timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: scanning /mnt
+autorun: all test scripts finished

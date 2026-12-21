@@ -49,7 +49,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/user/ldstub.c` | 用户态动态链接器（构建为 `/ld.so`） |
 | `src/user/{dltest,dynhello,udptest,tcptest}.c` | 自测程序 |
 
-## 当前状态（2026-12-18）
+## 当前状态（2026-12-21）
 
 | 项 | 状态 |
 | --- | --- |
@@ -61,9 +61,9 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | EXT4 写回 | 基础写/创建/删除/截断已支持；新建文件受 single-indirect 约 4 MiB 限制，尚无 rename/extent 增长 |
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
 | RISC-V busybox（裁剪盘） | 47/55 success，组正常结束；剩余 df/dmesg/which/ps/free/hwclock/mv/rmdir |
-| iperf / netperf | 未通过（缺 CLONE_VM 线程/futex；iperf 写 socket 失败，netperf 等待响应超时） |
+| iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 有 4 次中 1 次 PARALLEL_UDP 超时的偶发问题，详见 P2） |
 | 完整官方测试盘 | 尚未回归 |
-| LoongArch 启动 / 网卡 | 通过（virtio-pci；磁盘读走快速路径） |
+| LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 
 ## 合规
 
@@ -78,6 +78,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/设计方案.md` | 十章：背景、架构、实现、踩坑、测试数据、分工 |
 | `docs/proj6/最终状态.md` | 功能矩阵、性能数据、已知短板、提交清单 |
 | `docs/proj6/P1-官方测例进展.md` | P0 后官方测例进展、本轮修复与剩余缺口 |
+| `docs/proj6/P2-网络与SMP修复.md` | 2026-12-21 双架构 iperf/netperf、TCP 修复、LoongArch 各 hart 异常入口修复与最终证据 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |

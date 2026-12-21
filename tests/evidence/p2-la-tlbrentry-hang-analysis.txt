@@ -1,0 +1,50 @@
+LoongArch 偶发启动卡死：根因与修复（2026-12-21）
+================================================
+
+现象
+----
+在 QEMU `-smp 3` 下偶发：串口打印
+`xv6 kernel is booting` / `net: virt0 ...` / `hart 1 starting` / `hart 2 starting`
+之后不再出现 ARP、ping 或 `init: mounted ext4`，一直挂到超时。
+
+抓取
+----
+用 QEMU monitor 对一个挂死实例查询 `info cpus` 和 `info registers`。原始记录见
+`p2-la-tlbrentry-hang-monitor-raw.txt`。关键状态：
+
+- CPU0：PC 位于 `acquire` 的自旋循环，等待 `proc[0].lock`。
+- CPU1：同样在 `acquire` 中等待 `proc[0].lock`。
+- CPU2：PC=0；TLBRENTRY=0；TLBRBADV=0x7fffffffdff8；RA=forkret；
+  SP=0x7fffffffdfd0。该 SP 正好是 proc[0] 内核栈 `KSTACK(0)+KSTACKSIZE-0x30`
+  （`forkret` 已执行 `addi sp,sp,-48`），而 0x7fffffffdff8 是 forkret 保存 RA 的栈地址。
+
+解释
+----
+CPU2 抢到 `proc[0].lock` 后经 `swtch()` 进入 `forkret`。在首次访问该高地址内核栈时
+发生 TLB refill；但 `trapinit()` 只在 boot hart 上执行，boot hart 的 TLBRENTRY 指向
+`handle_tlbr`，而次 hart 的 TLBRENTRY 还是 0，于是异常入口跳到 0，CPU2 在持有
+`proc[0].lock` 且中断关闭的状态下永远卡住；CPU0/CPU1 卡在自旋等待该锁，表现为
+整个系统没有后续输出。
+
+代码事实
+--------
+- 修改前 `trapinit()`（仅 boot hart 调用）设置 ECFG、TCFG、EENTRY、TLBRENTRY、
+  MERRENTRY 并 `intr_on()`。
+- 修改前 `trapinithart()`（所有 hart 调用）只设置 EUEN，没有设置上述按 hart 独立的
+  异常入口 CSR。
+
+修复（2dd46f8）
+---------------
+在 `kernel/arch/loongarch/trap.c` 的 `trapinithart()` 中，除原有 EUEN 外，每个 hart
+都设置：
+
+  w_csr_eentry((uint64)kernelvec);
+  w_csr_tlbrentry((uint64)handle_tlbr);
+  w_csr_merrentry((uint64)handle_merr);
+
+验证
+----
+- 修复后连续 40 次 QEMU 启动全部在 0.4–0.8 s 内打印 `init: mounted ext4`，
+  0 次挂死；记录 `p2-la-boot-stress-40.txt`。
+- 修复后最终 LoongArch 测试：basic+lua 四组通过（18 个 lua success、0 Assert Fatal）；
+  glibc/musl iperf 均 6/6 success；glibc/musl netperf 均 5/5 success。

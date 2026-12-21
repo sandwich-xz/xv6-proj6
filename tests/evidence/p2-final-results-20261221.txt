@@ -1,0 +1,47 @@
+P2 最终验证记录（2026-12-21）
+================================
+
+代码：提交 2dd46f8（含 2dd46f8 之前的 c80a659/c9a5dc9）。
+构建：仓库根 `make all` 成功，生成双架构 kernel/fs/disk；日志见
+`p2-make-all-20261221.txt`，哈希见 `p2-final-artifacts.sha256`。
+环境：QEMU 8.2.2，`-smp 3`；x0 为 Release pre-20250615 官方测试盘的裁剪副本
+（`snapshot=on`），x1 为本仓库 `disk.img` / `disk-la.img`。完整 4GB 官方盘尚未回归。
+
+RISC-V
+------
+- usertests -q（最终代码）：`ALL TESTS PASSED`；日志 `p2-rv-usertests.log`。
+- iperf musl：连续 4 次均为 6/6 success；日志 `p2-rv-iperf-musl.log`、
+  `p2-rv-iperf-musl-run2.log`、`p2-rv-iperf-musl-run3.log`、`p2-rv-iperf-musl-run4.log`。
+- iperf glibc：第 2、3、4 次均为 6/6 success；日志 `p2-rv-iperf-glibc.log`、
+  `p2-rv-iperf-glibc-run3.log`、`p2-rv-iperf-glibc-run4.log`。
+  第 1 次在 BASIC_TCP 之后的 PARALLEL_UDP 阶段超过 180 s 被 timeout 杀掉，
+  日志 `p2-rv-iperf-glibc-timeout-flake.log`，属于尚未根除的偶发失败。
+- netperf glibc：5/5 success；日志 `p2-rv-netperf-glibc.log`。
+- netperf musl：5/5 success；日志 `p2-rv-netperf-musl.log`。
+- `make all` 产物 smoke：用 `kernel-rv` + `disk.img` 跑 musl netperf，5/5 success；
+  日志 `p2-final-rv-netperf-smoke.log`。
+
+LoongArch
+---------
+- `trapinithart()` 修复后连续 40 次启动全部到达 `init: mounted ext4`，
+  没有卡死；日志 `p2-la-boot-stress-40.txt`（每次 0.4–0.8 s）。
+- basic+lua（musl/glibc 四组）：0 Assert Fatal、18 lua success、四组 END；
+  日志 `p2-la-basic-lua.log`。
+- iperf glibc：6/6 success；日志 `p2-la-iperf-glibc.log`。
+- iperf musl：6/6 success；日志 `p2-la-iperf-musl.log`。
+- netperf glibc：5/5 success；日志 `p2-la-netperf-glibc.log`。
+- netperf musl：5/5 success；日志 `p2-la-netperf-musl.log`。
+- `make all` 产物 smoke：用 `kernel-la` + `disk-la.img` 跑 musl netperf，5/5 success；
+  日志 `p2-final-la-netperf-smoke.log`。
+
+已知限制
+--------
+1. RISC-V glibc iperf 仍有偶发 PARALLEL_UDP 超时（4 次中 1 次）；其余 4 类网络组
+   （RV musl/glibc iperf、glibc/musl netperf；LA 四类）在本轮均通过。
+2. TCP 是 4 KiB 接收缓冲 + 停等发送；为修复末段/FIN 顺序和接收截断，接收缓冲满时
+   会拒绝整段并等待重传，所以 iperf 的“吞吐数字”很低，但官方脚本只看退出码和
+   success 标记。流控/窗口更新仍是后续可改进点。
+3. LoongArch 的 ECFG/TCFG 定时器配置仍只在 boot hart 的 `trapinit()` 中设置；
+   本轮补齐了所有 hart 的异常入口（EENTRY/TLBRENTRY/MERRENTRY），但未改变
+   “次 hart 不接收定时器中断”的既有 SMP 策略。
+4. 完整官方 4GB 测试盘仍未全量回归；以上结果均来自裁剪副本。

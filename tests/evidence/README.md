@@ -4,6 +4,19 @@
 
 本目录归档关键测试的最终通过证据（原始 QEMU 输出、fsck 输出与汇总），供评审复核。`make verify-all` 可重新执行双架构功能回归和完整 usertests，但不会自动覆盖本目录；fsck 与性能数据使用下方独立命令复核。
 
+## P2 网络与 SMP（2026-12-21）
+
+`p2-final-results-20261221.txt` 是本轮矩阵和限制的汇总。新增：
+
+- `p2-rv-iperf-musl.log` 与 `p2-rv-iperf-musl-run2..4.log`（4 次均 6/6 success）；`p2-rv-iperf-glibc.log` 与 `p2-rv-iperf-glibc-run3..4.log`（3 次 6/6 success）；`p2-rv-iperf-glibc-timeout-flake.log`（第 1 次 PARALLEL_UDP 超时，如实保留）
+- `p2-rv-netperf-glibc.log`、`p2-rv-netperf-musl.log`（各 5/5 success）
+- `p2-rv-usertests.log`（`ALL TESTS PASSED`）
+- `p2-la-basic-lua.log`（四组通过；0 Assert Fatal、18 lua success）
+- `p2-la-iperf-glibc.log`、`p2-la-iperf-musl.log`（各 6/6 success）
+- `p2-la-netperf-glibc.log`、`p2-la-netperf-musl.log`（各 5/5 success）
+- `p2-la-boot-stress-40.txt`（修复后 40/40 次启动）；`p2-la-tlbrentry-hang-analysis.txt` 与 `p2-la-tlbrentry-hang-monitor-raw.txt`（修复前挂死的根因证据）
+- `p2-make-all-20261221.txt`、`p2-final-artifacts.sha256`、`p2-final-rv-netperf-smoke.log`、`p2-final-la-netperf-smoke.log`
+
 ## 内容
 
 - `run_all.txt` — 全量回归汇总（11 个测试点 × 2 个架构 = 22 项执行）
