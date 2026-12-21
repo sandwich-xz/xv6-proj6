@@ -82,6 +82,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P3-完整盘普查与脚本兼容修复.md` | 2026-12-21 完整盘普查、无 shebang 脚本与 `/bin` 工具、sched/clock 修复及剩余失败 |
 | `docs/proj6/P4-LoongArch普查与execve-ENOENT修复.md` | 2026-12-21 LoongArch 完整盘诊断普查与 Linux execve 缺文件返回 ENOENT 的修复 |
 | `docs/proj6/P5-TCP重传并发修复与iperf抖动.md` | 2026-12-21 TCP 重传载荷、accept 队列、tcb 并发 claim 修复与 glibc iperf 抖动试验 |
+| `docs/proj6/P6-libctest-SIGCHLD等待与结果.md` | 2026-12-21 libctest 的 SIGCHLD/rt_sigtimedwait 最小支持；musl 组 217 测试段/39 FAIL，glibc panic ilock 待修 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |

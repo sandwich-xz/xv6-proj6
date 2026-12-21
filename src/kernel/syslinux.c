@@ -626,6 +626,29 @@ proc_update_cwdpath(struct proc *p, const char *path)
   safestrcpy(p->cwdpath, newcwd, MAXPATH);
 }
 
+// Minimal SIGCHLD support for libc-test's runtest harness.  It uses
+// sigtimedwait(SIGCHLD) to wait for a test child to exit, then reaps it with
+// waitpid.  Our signal subsystem does not deliver arbitrary handlers, so poll
+// for a zombie child without reaping it here.
+extern struct proc proc[NPROC];
+
+static int
+l_zombie_child(struct proc *p)
+{
+  struct proc *q;
+
+  for(q = proc; q < &proc[NPROC]; q++){
+    int zombie = 0;
+    acquire(&q->lock);
+    if(q->parent == p && q->state == ZOMBIE)
+      zombie = 1;
+    release(&q->lock);
+    if(zombie)
+      return 1;
+  }
+  return 0;
+}
+
 uint64
 sys_linux(uint64 num)
 {
@@ -1115,6 +1138,38 @@ sys_linux(uint64 num)
   }
   case 236: // get_mempolicy: libnuma probe; report unsupported quietly
     return (uint64)-1;
+  case 137: { // rt_sigtimedwait(mask, si, timeout, sigsetsize)
+    uint64 mask = 0, ts[2] = {0, 0};
+    uint64 deadline = 0;
+    int have_timeout = 0;
+    int wait_chld = 1;
+
+    if(a0 && copyin(p->pagetable, (char *)&mask, a0, sizeof(mask)) < 0)
+      return -1;
+    wait_chld = (mask == 0) || (mask & (1ULL << 16)); // SIGCHLD == 17
+    if(a2){
+      if(copyin(p->pagetable, (char *)ts, a2, sizeof(ts)) < 0)
+        return -1;
+      deadline = ticks + ts[0] * 10 + (ts[1] + 99999999) / 100000000;
+      have_timeout = 1;
+    }
+    for(;;){
+      if(wait_chld && l_zombie_child(p)){
+        if(a1){
+          char si[128];
+          memset(si, 0, sizeof(si));
+          *(int *)si = 17;         // si_signo = SIGCHLD
+          *(int *)(si + 8) = 1;    // si_code = CLD_EXITED
+          if(copyout(p->pagetable, a1, si, sizeof(si)) < 0)
+            return -1;
+        }
+        return 17;
+      }
+      if(have_timeout && ticks >= deadline)
+        return (uint64)-11; // -EAGAIN
+      yield();
+    }
+  }
   case 291: { // statx
     char path[MAXPATH];
     char stx[256];

@@ -1,0 +1,21 @@
+P6 libctest minimal SIGCHLD/rt_sigtimedwait (2026-12-21)
+Kernel: P5 6ab78a3 + syslinux rt_sigtimedwait (case 137) waiting for a zombie child;
+root: /tmp/g15-v3-cyclelibtest-disk.img (autorun allows libctest + cyclictest);
+block: official sdcard-rv.img (4GB), RV official QEMU layout.
+
+Before: libctest tests failed immediately at runtest.c:82 sigtimedwait Operation not permitted;
+        every test reported FAIL [unknown].
+After:  libctest-musl group completed: autorun done libctest_testc timedout=0 status=0.
+        217 test END markers; 39 FAIL lines in the group section.
+        Fail names include pthread_* (cancel/cond/robust/rwlock/tsd/once/exit_cancel),
+        sem_init, tls_init, tls_local_exec, tls_get_new_dtv, utime, setjmp, statvfs,
+        rlimit_open_files, ftello_unflushed_append, lseek_large, daemon_failure,
+        syscall_sign_extend. (pthread_* etc. need thread/signal/TLS features.)
+        Full 3.2MB serial log is gzip'd as p6-rv-libctest-sigwait.log.gz.
+Then libctest-glibc group began and hit: panic: ilock at fscanf.
+That glibc libctest group did not complete; the ilock panic is a remaining kernel bug
+(also seen in unixbench earlier), not fixed here.
+
+Regression after make all:
+- RV usertests -q: ALL TESTS PASSED (p6-usertests-riscv.log)
+- LA glibc iperf final top-level artifacts: 6/6 success (p6-la-glibc-iperf.log, 38s).
