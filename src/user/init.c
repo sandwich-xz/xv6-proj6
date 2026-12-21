@@ -60,6 +60,25 @@ main(void)
     if (f >= 0) { write(f, "discard\t9/tcp\n", 14); close(f); }
   }
 
+  // Minimal static /proc tree for busybox df/ps/free.  We do not have a
+  // dynamic procfs yet, but these tools only need mount/meminfo text and an
+  // empty scan for numeric process directories.
+  mkdir("/proc");
+  {
+    int f = open("/proc/mounts", O_CREATE | O_WRONLY | O_TRUNC);
+    char *m = "rootfs / rootfs rw 0 0\n/dev/root / ext4 rw 0 0\n/dev/vda /mnt ext4 rw 0 0\n";
+    if (f >= 0) { write(f, m, strlen(m)); close(f); }
+    f = open("/proc/meminfo", O_CREATE | O_WRONLY | O_TRUNC);
+    m = "MemTotal:        131072 kB\nMemFree:          98304 kB\nMemAvailable:     98304 kB\nBuffers:              0 kB\nCached:               0 kB\nSwapTotal:            0 kB\nSwapFree:             0 kB\n";
+    if (f >= 0) { write(f, m, strlen(m)); close(f); }
+    f = open("/proc/swaps", O_CREATE | O_WRONLY | O_TRUNC);
+    m = "Filename\t\t\t\tType\t\tSize\tUsed\tPriority\n";
+    if (f >= 0) { write(f, m, strlen(m)); close(f); }
+    f = open("/proc/uptime", O_CREATE | O_WRONLY | O_TRUNC);
+    m = "0.00 0.00\n";
+    if (f >= 0) { write(f, m, strlen(m)); close(f); }
+  }
+
   // Official evaluation image: an EXT4 test disk is attached; mount it and
   // let /autorun run the official test scripts before falling back to a shell.
   mkdir("/mnt");

@@ -60,7 +60,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V usertests -q | 通过（`ALL TESTS PASSED`） |
 | EXT4 写回 | 基础写/创建/删除/截断已支持；新建文件受 single-indirect 约 4 MiB 限制，尚无 rename/extent 增长 |
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
-| RISC-V busybox（裁剪盘） | 47/55 success，组正常结束；剩余 df/dmesg/which/ps/free/hwclock/mv/rmdir |
+| RISC-V busybox（裁剪盘） | 52/55 success（P8 静态 /proc 后），组正常结束；剩余 hwclock/mv/rmdir |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 有 4 次中 1 次 PARALLEL_UDP 超时的偶发问题，详见 P2） |
 | 完整官方测试盘 | 2026-12-21 诊断普查：RISC-V musl 全组、LoongArch musl 全组及 glibc 前段；短超时/守护 kill 会污染后续组，长超时完整回归仍需做（见 P3/P4） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
@@ -84,6 +84,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P5-TCP重传并发修复与iperf抖动.md` | 2026-12-21 TCP 重传载荷、accept 队列、tcb 并发 claim 修复与 glibc iperf 抖动试验 |
 | `docs/proj6/P6-libctest-SIGCHLD等待与结果.md` | 2026-12-21 libctest 的 SIGCHLD/rt_sigtimedwait 最小支持；musl 组 217 测试段/39 FAIL；glibc ilock 根因见 P7 |
 | `docs/proj6/P7-libctest-panic-ilock根因与文件描述符ip修复.md` | 2026-12-21 修复 filealloc 复用 stale f->ip 导致 fstat(pipe) panic ilock；glibc libctest 推进到 189 测试段/67 FAIL 后 300s 超时，无 panic |
+| `docs/proj6/P8-busybox-52of55-静态proc.md` | 2026-12-21 init 增加静态 /proc/mounts、meminfo、swaps、uptime；busybox 49/55→52/55，剩余 hwclock/mv/rmdir |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |

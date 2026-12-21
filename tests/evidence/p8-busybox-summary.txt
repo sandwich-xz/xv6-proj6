@@ -1,0 +1,14 @@
+P8 RISC-V busybox 52/55 (2026-12-21)
+Official trimmed busybox disk /tmp/sdcard-busybox.img, RV official layout, top-level kernel-rv
+plus a root built from current source.
+
+Baseline earlier: 47/55; failures df dmesg which ls ps free hwclock mv rmdir.
+After P3/P4/P7 (current P7 kernel, top-level disk.img) before this change:
+  p8-busybox-before-proc.log: 49/55, fail: df ps free hwclock mv rmdir.
+  (which ls and dmesg now pass; /bin/ls, f->ip fix etc.)
+P8 change: init makes static /proc/mounts, /proc/meminfo, /proc/swaps, /proc/uptime.
+After: p8-busybox-after-proc.log: 52/55 success; remaining failures:
+  hwclock (RTC), mv test_dir test, rmdir test (need ext4 rename/rmdir).
+Group ended timedout=0.
+Note: this is the musl busybox test on the trimmed disk; busybox-glibc long-timeout still needs rerun.
+Regressions: make all rc0; RV usertests -q ALL TESTS PASSED (p8-usertests-riscv.log).
