@@ -66,44 +66,60 @@ kexec(char *path, char **argv)
   }
   ilock(ip);
 
-  // Read the ELF header.
-  if(vfs_readi(ip, 0, (uint64)&elf, 0, sizeof(elf)) != sizeof(elf))
+  // Read the ELF header.  Text scripts without #! can be shorter than an ELF
+  // header (the libctest helper scripts are not the only examples), so do not
+  // reject a short non-ELF file before the script path below sees it.
+  memset(&elf, 0, sizeof(elf));
+  int hdr_n = vfs_readi(ip, 0, (uint64)&elf, 0, sizeof(elf));
+  if(hdr_n <= 0 || (hdr_n < sizeof(elf) && elf.magic == ELF_MAGIC))
     goto bad;
 
   // 不是 ELF：若是 "#!解释器" 脚本，按 Linux 语义转交解释器。
   if(elf.magic != ELF_MAGIC){
     char line[MAXPATH];
     int n = vfs_readi(ip, 0, (uint64)line, 0, sizeof(line) - 1);
+    int isshebang = (n > 2 && line[0] == '#' && line[1] == '!');
 
-    if(n > 2 && line[0] == '#' && line[1] == '!'){
+    // Linux execve normally returns ENOEXEC for text without #! and lets the
+    // shell interpret it.  Our ash did not take that fallback (it reported
+    // EPERM), so for Linux-ABI processes route such files straight through
+    // busybox's shell.  This also covers helper scripts shorter than an ELF
+    // header.  Native xv6 programs keep the old failure behaviour.
+    if(isshebang || myproc()->is_linux){
       char script[MAXPATH], sarg[MAXPATH];
       char *nargv[MAXARG];
-      char *q = line + 2, *sp;
       int m, k = 0, argi = 0;
 
-      while(*q == ' ' || *q == '\t')
-        q++;
-      sp = q;
-      while(*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r')
-        sp++;
-      m = (int)(sp - q);
-      if(m <= 0 || m > MAXPATH - 1)
-        goto bad;
-      memmove(script, q, m);
-      script[m] = 0;
+      if(isshebang){
+        char *q = line + 2, *sp;
 
-      sarg[0] = 0;
-      while(*sp == ' ' || *sp == '\t')
-        sp++;
-      if(*sp && *sp != '\n' && *sp != '\r'){
-        char *a = sp;
+        while(*q == ' ' || *q == '\t')
+          q++;
+        sp = q;
         while(*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r')
           sp++;
-        m = (int)(sp - a);
-        if(m > MAXPATH - 1)
-          m = MAXPATH - 1;
-        memmove(sarg, a, m);
-        sarg[m] = 0;
+        m = (int)(sp - q);
+        if(m <= 0 || m > MAXPATH - 1)
+          goto bad;
+        memmove(script, q, m);
+        script[m] = 0;
+
+        sarg[0] = 0;
+        while(*sp == ' ' || *sp == '\t')
+          sp++;
+        if(*sp && *sp != '\n' && *sp != '\r'){
+          char *a = sp;
+          while(*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r')
+            sp++;
+          m = (int)(sp - a);
+          if(m > MAXPATH - 1)
+            m = MAXPATH - 1;
+          memmove(sarg, a, m);
+          sarg[m] = 0;
+        }
+      } else {
+        safestrcpy(script, "/bin/sh", MAXPATH);
+        sarg[0] = 0;
       }
 
       iunlockput(ip);

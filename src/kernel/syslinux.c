@@ -945,6 +945,12 @@ sys_linux(uint64 num)
   case L_getgid:
   case L_getegid:
     return 0;
+  case 114: { // clock_getres(clk, res): our clock advances in 10 Hz ticks
+    uint64 res[2] = {0, 100000000ULL};
+    if (a1 && copyout(p->pagetable, a1, (char *)res, sizeof(res)) < 0)
+      return -1;
+    return 0;
+  }
   case L_clock_gettime:
   case L_gettimeofday: {
     uint64 tv[2];
@@ -1068,6 +1074,47 @@ sys_linux(uint64 num)
   case 124: // sched_yield
     yield();
     return 0;
+  case 118: // sched_setparam
+  case 119: // sched_setscheduler
+  case 122: // sched_setaffinity
+    return 0; // tests run as root; accept the scheduling request
+  case 120: // sched_getscheduler
+    return 0; // SCHED_OTHER
+  case 121: { // sched_getparam
+    int pri = 0;
+    if (a1 && copyout(p->pagetable, a1, (char *)&pri, sizeof(pri)) < 0)
+      return -1;
+    return 0;
+  }
+  case 123: { // sched_getaffinity
+    uchar mask[128];
+    int n = (int)a1;
+    int cpus = NCPU < 1024 ? NCPU : 1024;
+
+    if (n <= 0)
+      return -1;
+    if (n > (int)sizeof(mask))
+      n = sizeof(mask);
+    memset(mask, 0, sizeof(mask));
+    for (int i = 0; i < cpus && i < n * 8; i++)
+      mask[i / 8] |= 1 << (i % 8);
+    if (copyout(p->pagetable, a2, (char *)mask, n) < 0)
+      return -1;
+    return n; // Linux raw syscall returns the cpumask size in bytes
+  }
+  case 125: // sched_get_priority_max
+    return 99;
+  case 126: // sched_get_priority_min
+    return 1;
+  case 127: { // sched_rr_get_interval
+    uint64 ts[2] = {0, 0};
+
+    if (a1 && copyout(p->pagetable, a1, (char *)ts, sizeof(ts)) < 0)
+      return -1;
+    return 0;
+  }
+  case 236: // get_mempolicy: libnuma probe; report unsupported quietly
+    return (uint64)-1;
   case 291: { // statx
     char path[MAXPATH];
     char stx[256];

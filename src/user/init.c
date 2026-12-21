@@ -34,6 +34,14 @@ main(void)
   // netserver's child redirects its debug output to /var/log/netserver.debug_*.
   mkdir("/var");
   mkdir("/var/log");
+  // Linux test scripts assume a conventional /bin in PATH.  The official
+  // test image has busybox in /mnt/musl or /mnt/glibc but no /bin; provide
+  // the few plain commands those scripts call directly.
+  mkdir("/bin");
+  link("/binsleep", "/bin/sleep");
+  link("/bincp", "/bin/cp");
+  link("/binbasename", "/bin/basename");
+  link("/ls", "/bin/ls"); // busybox `which ls` probes PATH
   // glibc getaddrinfo 对纯数字地址也要查 NSS：/etc/nsswitch.conf 走 files，
   // 再读 /etc/hosts。没有这两个文件时 getaddrinfo("127.0.0.1") 会返回
   // EAI_NONAME，netperf 直接报 "could not resolve host"。

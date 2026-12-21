@@ -161,7 +161,7 @@ syscall(void)
   num = p->trapframe->a7;
   if(p->is_linux) {
     uint64 rr = sys_linux((uint64)num);
-    if((uint64)num == 221 && (long)rr >= 0)
+    if((uint64)num == 221 && (long)rr >= 0 && p->is_linux)
       p->trapframe->a0 = 0;   // execve 成功：不带回 argc
     else
       p->trapframe->a0 = rr;
@@ -169,7 +169,7 @@ syscall(void)
   }
   if(num >= 56) {
     uint64 rr = sys_linux((uint64)num);
-    if(num == 221 && (long)rr >= 0)
+    if(num == 221 && (long)rr >= 0 && p->is_linux)
       p->trapframe->a0 = 0;   // execve 成功：_start 不应看到 argc
     else
       p->trapframe->a0 = rr;
