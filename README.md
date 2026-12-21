@@ -62,7 +62,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
 | RISC-V busybox（裁剪盘） | 47/55 success，组正常结束；剩余 df/dmesg/which/ps/free/hwclock/mv/rmdir |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 有 4 次中 1 次 PARALLEL_UDP 超时的偶发问题，详见 P2） |
-| 完整官方测试盘 | 2026-12-21 进行中：RISC-V musl 已逐组普查，glibc/LoongArch 仍待完成；已知失败见 P3 |
+| 完整官方测试盘 | 2026-12-21 诊断普查：RISC-V musl 全组、LoongArch musl 全组及 glibc 前段；短超时/守护 kill 会污染后续组，长超时完整回归仍需做（见 P3/P4） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 
 ## 合规
@@ -80,6 +80,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P1-官方测例进展.md` | P0 后官方测例进展、本轮修复与剩余缺口 |
 | `docs/proj6/P2-网络与SMP修复.md` | 2026-12-21 双架构 iperf/netperf、TCP 修复、LoongArch 各 hart 异常入口修复与最终证据 |
 | `docs/proj6/P3-完整盘普查与脚本兼容修复.md` | 2026-12-21 完整盘普查、无 shebang 脚本与 `/bin` 工具、sched/clock 修复及剩余失败 |
+| `docs/proj6/P4-LoongArch普查与execve-ENOENT修复.md` | 2026-12-21 LoongArch 完整盘诊断普查与 Linux execve 缺文件返回 ENOENT 的修复 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |

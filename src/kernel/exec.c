@@ -62,7 +62,11 @@ kexec(char *path, char **argv)
   }
   if(ip == 0){
     end_op();
-    return -1;
+    // Linux execve(2) must report ENOENT.  Busybox on LoongArch probes
+    // /usr/local/bin before /bin; returning EPERM made its PATH search stop at
+    // the first missing candidate instead of reaching /bin/<name>.
+    // Keep the historic -1 for native xv6 exec callers.
+    return p->is_linux ? -2 : -1;
   }
   ilock(ip);
 

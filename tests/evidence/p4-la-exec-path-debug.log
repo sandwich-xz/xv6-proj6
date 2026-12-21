@@ -1,0 +1,43 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+g15kexec enter path=[/init] pid=1 is_linux=0 cwd=[/]
+init: mounted ext4 at /mnt
+g15kexec enter path=[autorun] pid=2 is_linux=0 cwd=[/]
+autorun: scanning /mnt/musl
+autorun: discovered 1 scripts in /mnt/musl
+autorun: running basic_testcode
+g15kexec enter path=[./busybox] pid=3 is_linux=0 cwd=[/mnt/musl]
+#### OS COMP TEST GROUP START basic-musl ####
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+g15kexec enter path=[./busybox] pid=5 is_linux=1 cwd=[/mnt/musl]
+total 155
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32mbasename[m
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32mcp[m
+-rwxrwxrwx    2 0        0            41472 Jan  1 00:00 [1;32mls[m
+-rwxrwxrwx    2 0        0            38208 Jan  1 00:00 [1;32msleep[m
+lsbin_rc=0
+g15kexec enter path=[./busybox] pid=6 is_linux=1 cwd=[/mnt/musl]
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32m/bin/basename[m
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32m/bin/cp[m
+-rwxrwxrwx    2 0        0            38208 Jan  1 00:00 [1;32m/bin/sleep[m
+lsfiles_rc=0
+g15kexec enter path=[/usr/local/bin/basename] pid=7 is_linux=1 cwd=[/mnt/musl]
+g15kexec nameifail path=[/usr/local/bin/basename] pid=7 cwd=[/mnt/musl]
+sh: can't execute 'basename': Operation not permitted
+basename_rc=2
+g15kexec enter path=[/usr/local/bin/sleep] pid=8 is_linux=1 cwd=[/mnt/musl]
+g15kexec nameifail path=[/usr/local/bin/sleep] pid=8 cwd=[/mnt/musl]
+sh: can't execute 'sleep': Operation not permitted
+sleep_rc=2
+#### OS COMP TEST GROUP END basic-musl ####
+autorun: done basic_testcode timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: scanning /mnt
+autorun: all test scripts finished

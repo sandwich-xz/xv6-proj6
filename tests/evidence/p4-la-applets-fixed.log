@@ -1,0 +1,33 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 1 scripts in /mnt/musl
+autorun: running basic_testcode
+#### OS COMP TEST GROUP START basic-musl ####
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+total 155
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32mbasename[m
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32mcp[m
+-rwxrwxrwx    2 0        0            41472 Jan  1 00:00 [1;32mls[m
+-rwxrwxrwx    2 0        0            38208 Jan  1 00:00 [1;32msleep[m
+lsbin_rc=0
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32m/bin/basename[m
+-rwxrwxrwx    2 0        0            39200 Jan  1 00:00 [1;32m/bin/cp[m
+-rwxrwxrwx    2 0        0            38208 Jan  1 00:00 [1;32m/bin/sleep[m
+lsfiles_rc=0
+bbb
+basename_rc=0
+sleep_rc=0
+#### OS COMP TEST GROUP END basic-musl ####
+autorun: done basic_testcode timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: scanning /mnt
+autorun: all test scripts finished
