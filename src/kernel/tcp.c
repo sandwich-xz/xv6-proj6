@@ -16,7 +16,7 @@
 // the page and corrupt unrelated kernel memory under iperf traffic.
 #define TCP_RXBUF 4096
 #define TCP_NTcb 64
-#define TCP_ACCEPTQ 4
+#define TCP_ACCEPTQ 16
 
 #define F_FIN 0x01
 #define F_SYN 0x02
@@ -35,7 +35,7 @@
 #define T_LAST_ACK 8
 #define T_TIME_WAIT 9
 
-#define REXMIT_TICKS 30
+#define REXMIT_TICKS 10
 #define MAX_TRIES 6
 
 extern uint ticks;
@@ -105,16 +105,27 @@ tcp_alloc(void)
 
   for (attempt = 0; attempt < 2; attempt++) {
     for (i = 0; i < TCP_NTcb; i++) {
-      if (!tcbs[i].used) {
+      // Two harts can allocate a TCP connection concurrently (iperf -P 5).
+      // Claim the slot atomically; a plain !used check lets both harts memset
+      // and init the same tcb, then share/corrupt one connection.
+      if (__sync_lock_test_and_set(&tcbs[i].used, 1) == 0) {
         struct tcb *t = &tcbs[i];
 
-        memset(t, 0, sizeof(*t));
+        // `used` is the first field; keep the atomic claim while clearing
+        // the rest of the old tcb.
+        memset((char *)t + sizeof(t->used), 0, sizeof(*t) - sizeof(t->used));
         initlock(&t->lock, "tcb");
         t->rx = (uchar *)kalloc();
         t->tx = (uchar *)kalloc();
-        if (t->rx == 0 || t->tx == 0)
+        if (t->rx == 0 || t->tx == 0) {
+          if (t->rx)
+            kfree(t->rx);
+          if (t->tx)
+            kfree(t->tx);
+          t->rx = t->tx = 0;
+          __sync_lock_release(&t->used);
           return 0;
-        t->used = 1;
+        }
         t->state = T_CLOSED;
         return t;
       }
@@ -192,6 +203,12 @@ tcp_send_seg(struct tcb *t, uchar flags, uchar *data, uint len)
 
   if (20 + len > ETH_MTU)
     return -1;
+  // Keep the payload for timer retransmissions.  Without this copy tcp_timer()
+  // resent stale/uninitialized kalloc memory whenever a data segment or its
+  // ACK was lost; under iperf PARALLEL_UDP/REVERSE_TCP that produced random
+  // stalls and occasional multi-minute hangs.
+  if (len > 0 && data)
+    memmove(t->tx, data, len);
 
   net_put16(pkt + 0, t->lport);
   net_put16(pkt + 2, t->rport);
@@ -518,11 +535,26 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     if (!(flags & F_SYN) || (flags & F_ACK))
       return;
 
+    // A full accept queue must drop the SYN so the client retries later.
+    // Previously we completed the handshake but silently left the child tcb
+    // out of acceptq, so `iperf3 -P 5` connections could hang forever.
+    acquire(&l->lock);
+    if(l->naq >= TCP_ACCEPTQ){
+      release(&l->lock);
+      return;
+    }
+    release(&l->lock);
+
     t = tcp_alloc();
     if (t == 0)
       return;
 
     acquire(&l->lock);
+    if(l->naq >= TCP_ACCEPTQ){
+      release(&l->lock);
+      tcp_free(t);
+      return;
+    }
     t->lport = dport;
     t->rip = src;
     t->rport = sport;
@@ -629,19 +661,22 @@ tcp_timer(void)
   for (i = 0; i < TCP_NTcb; i++) {
     struct tcb *t = &tcbs[i];
 
+    acquire(&t->lock);
     if (!t->used || !t->tx_pending)
-      continue;
+      goto next;
     if (ticks - t->tx_time < REXMIT_TICKS)
-      continue;
+      goto next;
     if (++t->tx_tries > MAX_TRIES) {
       t->tx_pending = 0;
       t->state = T_CLOSED;
       wakeup(t);
-      continue;
+      goto next;
     }
     t->tx_time = ticks;
     t->snd_nxt = t->txseq;
     tcp_send_seg(t, t->txflags, t->tx, t->txlen);
+  next:
+    release(&t->lock);
   }
 }
 
