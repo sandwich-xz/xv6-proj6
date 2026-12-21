@@ -1,0 +1,11 @@
+P9 long-timeout glibc libctest test (2026-12-21)
+
+Root: /tmp/g15-p9-libctest-long-disk.img (libctest timeout 1200s, P8 init)
+x0: /tmp/g15-iperf-disk.img (only /glibc/libctest_testcode.sh)
+Kernel: top-level kernel-rv (P8/P7 code)
+
+Started after P8; stopped by user request at 2026-12-21 16:46:17
+before the 1200s group timeout. Partial log: p9-libctest-long-partial.log.
+At stop: 109 test END markers, 39 FAIL markers, no panic. Group did NOT complete.
+To repeat with the official original autorun timeout, use top-level disk.img
+(original libctest timeout 2400s) instead of the 1200s root. See AI handover guide H2.

@@ -85,6 +85,8 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P6-libctest-SIGCHLD等待与结果.md` | 2026-12-21 libctest 的 SIGCHLD/rt_sigtimedwait 最小支持；musl 组 217 测试段/39 FAIL；glibc ilock 根因见 P7 |
 | `docs/proj6/P7-libctest-panic-ilock根因与文件描述符ip修复.md` | 2026-12-21 修复 filealloc 复用 stale f->ip 导致 fstat(pipe) panic ilock；glibc libctest 推进到 189 测试段/67 FAIL 后 300s 超时，无 panic |
 | `docs/proj6/P8-busybox-52of55-静态proc.md` | 2026-12-21 init 增加静态 /proc/mounts、meminfo、swaps、uptime；busybox 49/55→52/55，剩余 hwclock/mv/rmdir |
+| `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
+| `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
 | `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |
