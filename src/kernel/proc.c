@@ -15,11 +15,13 @@ struct proc *initproc;
 int nextpid = 1;
 struct spinlock pid_lock;
 
-#ifndef ARCH_LOONGARCH
 // User signal-return trampoline shared by all processes (mapped lazily).
+#ifdef ARCH_LOONGARCH
+#define SIGTRAMP_VA 0x700000000000ULL
+#else
 #define SIGTRAMP_VA 0x3f00000000ULL
-static uint64 sigtramp_page;
 #endif
+static uint64 sigtramp_page;
 
 extern void forkret(void);
 static void freeproc(struct proc *p);
@@ -169,7 +171,8 @@ freeproc(struct proc *p)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
   if(p->pagetable){
-    // 解释器映射在 sz 之外，要先单独解映射，否则 freewalk 会撞到叶子页
+    // 解释器映射可能落在 sz 之内或之外，先单独解映射，避免 freewalk
+    // 撞到叶子页，也避免与 uvmfree 重复释放。
     if(p->interp_size)
       uvmunmap(p->pagetable, p->interp_base, p->interp_size/PGSIZE, 1);
     proc_freepagetable(p->pagetable, p->sz);
@@ -249,9 +252,9 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
 #ifndef ARCH_LOONGARCH
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+#endif
   if (walkaddr(pagetable, SIGTRAMP_VA))
     uvmunmap(pagetable, SIGTRAMP_VA, 1, 0);
-#endif
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
   uvmfree(pagetable, sz);
 }
@@ -332,15 +335,22 @@ kfork_stack(uint64 stack)
   np->sig_active = 0;
   np->sig_saved_valid = 0;
 
-  // 解释器（ld.so）映射在 p->sz 之外，fork 时也要拷过去，否则子进程跑到
-  // ld.so 的私有数据（如 link_map）时会取不到页而崩（netperf 的 fork 出来的
-  // 子进程就是这样挂在 sepc 位于 libc、stval=0x300220f0）。
+  // 解释器（ld.so）映射可能在 p->sz 之外，也可能在之内（LoongArch 官方
+  // 程序链接在 0x120000000，p->sz 会把 0x30000000 的解释器包进去）。
+  // uvmcopy 已经复制了 [0, p->sz) 内的映射，只补拷超出 p->sz 的部分，
+  // 否则会对同一批解释器页重复 mappages。
   if(p->interp_size){
-    if(uvmcopy_range(p->pagetable, np->pagetable, p->interp_base,
-                     p->interp_base + p->interp_size) < 0){
-      freeproc(np);
-      release(&np->lock);
-      return -1;
+    uint64 ib = p->interp_base;
+    uint64 ie = p->interp_base + p->interp_size;
+    uint64 copied_end = PGROUNDUP(p->sz);
+    if(ib < copied_end)
+      ib = copied_end;
+    if(ib < ie){
+      if(uvmcopy_range(p->pagetable, np->pagetable, ib, ie) < 0){
+        freeproc(np);
+        release(&np->lock);
+        return -1;
+      }
     }
     np->interp_base = p->interp_base;
     np->interp_size = p->interp_size;
@@ -819,8 +829,8 @@ procdump(void)
 }
 
 // Deliver a pending SIGALRM to the user handler.  We keep the interrupted
-// register context in the proc and use the handler restorer supplied by libc
-// so that the handler's ordinary return reaches rt_sigreturn.
+// register context in the proc and map a tiny user trampoline that invokes
+// rt_sigreturn, so the handler's ordinary return reaches the saved context.
 void
 sigdeliver(struct proc *p)
 {
@@ -835,7 +845,6 @@ sigdeliver(struct proc *p)
     p->sig_pending &= ~1ULL;
     return;
   }
-#ifndef ARCH_LOONGARCH
   if (walkaddr(p->pagetable, SIGTRAMP_VA) == 0) {
     uchar *pg;
     if (sigtramp_page == 0) {
@@ -843,33 +852,38 @@ sigdeliver(struct proc *p)
       if (pg == 0)
         return;
       memset(pg, 0, PGSIZE);
+#ifdef ARCH_LOONGARCH
+      ((uint *)pg)[0] = 0x03822c0b; // li.w a7, SYS_rt_sigreturn
+      ((uint *)pg)[1] = 0x002b0000; // syscall 0
+#else
       ((uint *)pg)[0] = 0x08b00893; // li a7, SYS_rt_sigreturn
       ((uint *)pg)[1] = 0x00000073; // ecall
       asm volatile("fence.i" ::: "memory");
+#endif
       sigtramp_page = (uint64)pg;
     }
+#ifdef ARCH_LOONGARCH
+    if (mappages(p->pagetable, SIGTRAMP_VA, PGSIZE, sigtramp_page,
+                 PTE_P | PTE_PLV | PTE_MAT) != 0)
+      return;
+    tlbinit();
+#else
     if (mappages(p->pagetable, SIGTRAMP_VA, PGSIZE, sigtramp_page,
                  PTE_R | PTE_X | PTE_U) != 0)
       return;
     sfence_vma();
-  }
-#else
-  if (p->sigalrm_restorer == 0) {
-    p->sig_pending &= ~1ULL;
-    return;
-  }
 #endif
+  }
   p->sig_saved = *(p->trapframe);
   p->sig_saved_valid = 1;
   p->sig_active = 1;
   p->sig_pending &= ~1ULL;
 #ifdef ARCH_LOONGARCH
   p->trapframe->era = handler;
-  p->trapframe->ra = p->sigalrm_restorer;
 #else
   p->trapframe->epc = handler;
-  p->trapframe->ra = SIGTRAMP_VA;
 #endif
+  p->trapframe->ra = SIGTRAMP_VA;
   p->trapframe->a0 = 14; // SIGALRM
 }
 

@@ -110,6 +110,8 @@ usertrap(void)
   if(which_dev == 2)
     yield();
 
+  sigdeliver(p);
+
   usertrapret();
 }
 
@@ -182,6 +184,7 @@ clockintr()
     virtio_net_poll();
     net_loopback_poll();
     tcp_timer();
+    check_alarms();
   }
 }
 
