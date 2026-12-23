@@ -63,6 +63,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V busybox（裁剪盘） | 52/55 success（P8 静态 /proc 后），组正常结束；剩余 hwclock/mv/rmdir |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 有 4 次中 1 次 PARALLEL_UDP 超时的偶发问题，详见 P2） |
 | 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：均跑完 8 个 musl 组后卡在 lmbench-musl `latency measurements`；RISC-V 等外层 3600s 超时截断，LoongArch 确认停滞 3 分钟后提前终止；glibc 组未跑到，不能算完整通过（见 P9） |
+| libctest（RISC-V 裁剪盘，原始超时） | musl 217 END / 178 Pass / 39 FAIL；glibc 217 END / 138 Pass / 79 FAIL；两组均 timedout=0 正常结束、无 panic（P10，2026-12-23） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 
 ## 合规
@@ -86,6 +87,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P7-libctest-panic-ilock根因与文件描述符ip修复.md` | 2026-12-21 修复 filealloc 复用 stale f->ip 导致 fstat(pipe) panic ilock；glibc libctest 推进到 189 测试段/67 FAIL 后 300s 超时，无 panic |
 | `docs/proj6/P8-busybox-52of55-静态proc.md` | 2026-12-21 init 增加静态 /proc/mounts、meminfo、swaps、uptime；busybox 49/55→52/55，剩余 hwclock/mv/rmdir |
 | `docs/proj6/P9-双架构完整官方盘回归.md` | 2026-12-22/23 H1 双架构完整官方盘回归：8 个 musl 组结果、lmbench 阻塞、超时/提前终止说明与证据 |
+| `docs/proj6/P10-libctest-glibc完成与musl复跑.md` | 2026-12-23 H2：glibc libctest 在原始 2400s 超时下跑完（217 END / 138 Pass / 79 FAIL），musl 复跑（217 END / 178 Pass / 39 FAIL）与失败归类 |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |

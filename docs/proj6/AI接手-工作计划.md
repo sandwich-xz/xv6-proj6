@@ -99,14 +99,15 @@
 
 **验收**：1.0–1.8 全部完成；失败项有归类；文档只写已验证结论。
 
-### 阶段 2：H2 glibc libctest 跑完（预计 1–2 小时）
+### 阶段 2：H2 glibc libctest 跑完（已完成，2026-12-23）
 
-- [ ] `/tmp/g15-iperf-disk.img`（只剩 glibc libctest 脚本）当 x0 + 顶层 `disk.img` 当 x1；原始 2400s 超时，外层 3600s
-- [ ] 记录 END/FAIL 数并按原因归类（pthread/sem/TLS → H5；其余单列）
-- [ ] 补跑 musl libctest（P6 的 217/39 是 P7/P8 之前的结果）
-- [ ] 写 P10 文档 + 证据、更新 README、commit + push
+- [x] 2.1 准备裁剪盘：官方 sdcard-rv.img 复制 + debugfs，只留 `/glibc/libctest_testcode.sh`（`/root/oscomp/tools/trim-rv-glibc-libctest.img`）；另备 musl 版只留 `/musl/libctest_testcode.sh`
+- [x] 2.2 glibc libctest 正式运行（原始 2400s 组超时、外层 3600s）：19:32:25→19:36:45，elapsed 260s，rc=0，217 END / 138 Pass / 79 FAIL，timedout=0，无 panic
+- [x] 2.3 失败归类：线程/sem/TLS 25 行、其他 54 行（明细见 p10 summary）
+- [x] 2.4 musl libctest 复跑：19:37:50→19:40:38，elapsed 168s，rc=0，217 END / 178 Pass / 39 FAIL，timedout=0，无 panic（与 P6 一致）
+- [x] 2.5 写 P10 文档 + 更新 README + commit + push GitLab（推送前 fetch）
 
-**验收**：`autorun: done libctest_testc timedout=0`、无 panic、FAIL 分类清楚。
+**验收**：两组 libctest 均 `timedout=0` 正常结束、无 panic；仍有 39/79 失败项，不算通过。✅（结果已归档）
 
 ### 阶段 3：H3 RISC-V glibc iperf 偶发挂起（预计 1–2 天）
 

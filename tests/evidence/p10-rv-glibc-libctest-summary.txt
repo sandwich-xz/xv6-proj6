@@ -1,0 +1,61 @@
+log: proj6/tests/evidence/p10-rv-glibc-libctest.log
+size: 105038 bytes; lines: 1631
+sha256: 254b4db6abce76753a0a548ce541adf55add23bed71cbac5edd05899c64561cd
+generated: 2026-12-23 19:37:08
+
+### libctest-glibc : END  (line 70..1628)
+  autorun: autorun: done libctest_testc timedout=0 status=0
+  start_markers: 217
+  end_markers: 217
+  pass: 138
+  fail_lines (79):
+    - FAIL clocale_mbfuncs [status 1]
+    - FAIL fnmatch [status 1]
+    - FAIL fscanf [status 1]
+    - FAIL fwscanf [status 1]
+    - FAIL iconv_open [unknown]
+    - FAIL mbc [status 83]
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [unknown]
+    - FAIL pthread_cond [unknown]
+    - FAIL pthread_tsd [status 1]
+    - FAIL qsort [unknown]
+    - FAIL setjmp [status 1]
+    - FAIL sscanf [status 1]
+    - FAIL strftime [status 1]
+    - FAIL strtol [status 1]
+    - FAIL swprintf [unknown]
+    - FAIL utime [status 1]
+    - FAIL wcstol [status 1]
+    - FAIL daemon_failure [status 1]
+    - FAIL dn_expand_empty [status 1]
+    - FAIL dn_expand_ptr_0 [status 1]
+    - FAIL fgetwc_buffering [status 1]
+    - FAIL ftello_unflushed_append [status 1]
+    - FAIL iconv_roundtrips [unknown]
+    - FAIL lseek_large [status 1]
+    - FAIL printf_fmt_n [unknown]
+    - FAIL pthread_robust_detach [unknown]
+    - FAIL pthread_cancel_sem_wait [status 1]
+    - FAIL pthread_cond_smasher [unknown]
+    - FAIL pthread_condattr_setclock [unknown]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [unknown]
+    - FAIL pthread_rwlock_ebusy [status 1]
+    - FAIL regex_ere_backref [status 1]
+    - FAIL regex_escaped_high_byte [status 1]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL statvfs [unknown]
+    - FAIL syscall_sign_extend [status 1]
+    - FAIL clocale_mbfuncs [timed out]
+    - FAIL fnmatch [status 1]
+    ... (39 more)
+
+=== GLOBAL ===
+groups_started: 1; groups_ended: 1
+panic_lines: 0
+usertrap_lines: 0
+timedout=1_lines: 0
+watchdog_lines: 0
+exit_process/terminate-timeout line: no
+unimplemented_syscalls: 98=18, 216=8
