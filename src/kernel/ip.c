@@ -11,6 +11,23 @@
 
 static ushort ip_id;
 
+// 全局发送缓冲锁：tcp/udp/ip/ether 的静态组包缓冲被多 hart 与中断上下文共享，
+// 并发写会拼出错误校验和/错位头部的报文（静默丢包或被误 ACK），表现为偶发 iperf 挂起。
+struct spinlock net_iptx_lock;
+struct spinlock net_udptx_lock;
+struct spinlock net_tcptx_lock;
+struct spinlock net_ethtx_lock;
+
+void
+net_tx_locks_init(void)
+{
+  initlock(&net_iptx_lock, "iptx");
+  initlock(&net_udptx_lock, "udptx");
+  initlock(&net_tcptx_lock, "tcptx");
+  initlock(&net_ethtx_lock, "ethtx");
+  net_loopback_init();
+}
+
 // 环回队列：目的地址是本机的包不直接递归调用 ip_input，
 // 否则会在持有 tcb 锁时重入 tcp_input，导致 acquire 死锁。
 // 统一入队，由时钟中断里 net_loopback_poll() 投递。
@@ -147,6 +164,7 @@ ip_send(uint dst, uchar proto, uchar *payload, uint len)
   static uchar pkt[ETH_MTU];
   uchar mac[ETH_ALEN];
   uint tot = 20 + len;
+  int r;
 
   if (tot > ETH_MTU)
     return -1;
@@ -155,6 +173,7 @@ ip_send(uint dst, uchar proto, uchar *payload, uint len)
     return -1;
   }
 
+  acquire(&net_iptx_lock);
   memset(pkt, 0, 20);
   pkt[0] = 0x45;
   net_put16(pkt + 2, tot);
@@ -169,8 +188,11 @@ ip_send(uint dst, uchar proto, uchar *payload, uint len)
   // 目的地址是自己：入队，由时钟中断统一投递（不能同步递归）
   if (dst == (uint)NET_IP) {
     net_loopback_enqueue(pkt, tot);
+    release(&net_iptx_lock);
     return 0;
   }
 
-  return ether_send(mac, ETH_IP, pkt, tot);
+  r = ether_send(mac, ETH_IP, pkt, tot);
+  release(&net_iptx_lock);
+  return r;
 }

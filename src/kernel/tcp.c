@@ -39,6 +39,7 @@
 #define MAX_TRIES 6
 
 extern uint ticks;
+extern struct spinlock net_tcptx_lock;
 
 struct tcb {
   int used;
@@ -200,9 +201,11 @@ tcp_send_seg(struct tcb *t, uchar flags, uchar *data, uint len)
 {
   static uchar pkt[ETH_MTU];
   uint seq = t->snd_nxt;
+  int r;
 
   if (20 + len > ETH_MTU)
     return -1;
+  acquire(&net_tcptx_lock);
   // Keep the payload for timer retransmissions.  Without this copy tcp_timer()
   // resent stale/uninitialized kalloc memory whenever a data segment or its
   // ACK was lost; under iperf PARALLEL_UDP/REVERSE_TCP that produced random
@@ -222,7 +225,9 @@ tcp_send_seg(struct tcb *t, uchar flags, uchar *data, uint len)
   memmove(pkt + 20, data, len);
   net_put16(pkt + 16, tcp_cksum(pkt, 20 + len, (uint)NET_IP, t->rip));
 
-  if (ip_send(t->rip, 6, pkt, 20 + len) < 0)
+  r = ip_send(t->rip, 6, pkt, 20 + len);
+  release(&net_tcptx_lock);
+  if (r < 0)
     return -1;
 
   t->snd_nxt += len;

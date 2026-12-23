@@ -109,13 +109,35 @@
 
 **验收**：两组 libctest 均 `timedout=0` 正常结束、无 panic；仍有 39/79 失败项，不算通过。✅（结果已归档）
 
-### 阶段 3：H3 RISC-V glibc iperf 偶发挂起（预计 1–2 天）
+### 阶段 3：H3 RISC-V glibc iperf 偶发挂起（拆小步，按顺序做）
 
-- [ ] 重建只含 `/glibc/iperf_testcode.sh` 的裁剪盘（debugfs，不动官方盘）
-- [ ] 基线：每轮外层 90s，跑 20–30 轮，统计失败阶段与失败率
-- [ ] 读 `src/kernel/tcp.c`，排查窗口更新/流控（4 KiB 接收缓冲满拒收整段等 P5 遗留线索）
-- [ ] 最小修复；每次改动回归 usertests -q + basic/lua + musl netperf + 多轮 iperf
-- [ ] 写 P11 文档 + 试验汇总、commit + push
+> 规则：一步做完 → 结果落盘/打勾 → 下一步。每次 QEMU 前确认无残留；官方盘只读 `snapshot=on`；单轮外层 90s。
+
+#### 3.1 准备裁剪盘
+- [x] 从官方 `sdcard-rv.img` 复制，debugfs 只留 `/glibc/iperf_testcode.sh` → `/root/oscomp/tools/trim-rv-glibc-iperf.img`
+- [x] 记录裁剪盘 sha256、kernel-rv/disk.img 哈希
+
+#### 3.2 基线复现（20–30 轮）
+- [x] 写 trial 脚本：每轮 fresh boot，`timeout 90`，判据 = qemu rc=0 + `autorun: done iperf_testcode timedout=0` + 6 个 `end: success`
+- [x] 跑基线 30 轮，逐轮日志存 `/root/oscomp/logs/iperf-trials/`，汇总失败阶段与失败率
+- [x] 写 `tests/evidence/p11-rv-glibc-iperf-baseline.txt` 汇总
+
+#### 3.3 定位与修复
+- [ ] 读 `src/kernel/tcp.c` 状态机/重传/接收窗口，结合失败阶段日志
+- [ ] 最小修复，每次改动单独记录
+- [ ] 回归：usertests -q + basic/lua + musl netperf + 多轮 iperf
+
+**3.3 进展记录（2026-12-23）**：
+- 3.1 裁剪盘 `/root/oscomp/tools/trim-rv-glibc-iperf.img` sha256 `afe52bd17795cfa948767dc630bfdeff3d829a5e1083f78d0f6c155cfffd0706`；kernel-rv `d54ddf07…`、disk.img `a58a3f15…`。
+- 3.2 基线 30 轮：24 过 / 6 挂（rc=124 在 90s 被杀），挂点：PARALLEL_UDP×3（07/24/25）、REVERSE_UDP（12）、PARALLEL_TCP（14）、BASIC_TCP（20）；证据 `tests/evidence/p11-rv-glibc-iperf-baseline.txt` + tar.gz。
+- 首修（发送锁）：tcp_send_seg/ip_send/udp_send/ether_send 的静态组包缓冲加 4 把全局锁（net_tcptx/iptx/udptx/ethtx_lock），netinit() 初始化；`make all` 通过。复测 30 轮：27 过 / 3 挂（trial 10 PARALLEL_TCP EAGAIN+fork EPERM、12 REVERSE_UDP、16 PARALLEL_TCP）。
+- 调试定位（临时代码已撤，补丁存 `/root/oscomp/logs/h3-lockfix-plus-debug.patch`）：挂起时服务端 iperf3 一直 RUNNING（自旋循环，用户态采样 epc 落在 glibc __mmap/clock_gettime/brk 周围），客户端在 pselect6→l_nap（睡眠在 ticks）；服务端数据连接受端 rx=4000 满而不再读，客户端 tx_pending 重试 7 次后 CLOSED；服务端控制连接 rx=1 未读。现象指向服务端单线程 iperf3 卡在自身事件循环（内核 TCP 缓冲满后拒收 + 无窗口更新/无 ACK 触发，见 3.3 下一步）。
+
+#### 3.4 修复后验证
+- [ ] 修复后 30 轮 iperf trial + 回归，汇总失败率
+
+#### 3.5 文档与推送
+- [ ] 写 P11 文档 + 更新 README + commit + push GitLab（推送前 fetch）
 
 **验收**：足够轮次稳定通过，或如实给出剩余失败率与根因。
 

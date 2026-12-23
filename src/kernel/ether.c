@@ -4,8 +4,11 @@
 #include "types.h"
 #include "riscv.h"
 #include "defs.h"
+#include "spinlock.h"
 #include "netdev.h"
 #include "net.h"
+
+extern struct spinlock net_ethtx_lock;
 
 static uchar txbuf[NET_PKT_MAX];
 
@@ -34,16 +37,20 @@ int
 ether_send(uchar *dst, ushort type, uchar *payload, uint len)
 {
   struct netdev *dev = netdev_first();
+  int r;
 
   if (dev == 0)
     return -1;
   if (len > ETH_MTU)
     return -1;
 
+  acquire(&net_ethtx_lock);
   memmove(txbuf, dst, ETH_ALEN);
   memmove(txbuf + ETH_ALEN, dev->mac, ETH_ALEN);
   net_put16(txbuf + 12, type);
   memmove(txbuf + ETH_HDR_LEN, payload, len);
 
-  return netdev_send(txbuf, len + ETH_HDR_LEN);
+  r = netdev_send(txbuf, len + ETH_HDR_LEN);
+  release(&net_ethtx_lock);
+  return r;
 }

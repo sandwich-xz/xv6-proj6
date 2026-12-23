@@ -4,8 +4,11 @@
 #include "types.h"
 #include "riscv.h"
 #include "defs.h"
+#include "spinlock.h"
 #include "net.h"
 #include "socket.h"
+
+extern struct spinlock net_udptx_lock;
 
 static uint
 sum16(uchar *p, uint len, uint sum)
@@ -74,10 +77,12 @@ udp_send(ushort sport, uint dst, ushort dport, uchar *data, uint len)
   static uchar pkt[ETH_MTU];
   uint ulen = 8 + len;
   uint sum;
+  int r;
 
   if (ulen > ETH_MTU - 20)
     return -1;
 
+  acquire(&net_udptx_lock);
   net_put16(pkt + 0, sport);
   net_put16(pkt + 2, dport);
   net_put16(pkt + 4, ulen);
@@ -88,5 +93,7 @@ udp_send(ushort sport, uint dst, ushort dport, uchar *data, uint len)
   sum = sum16(pkt, ulen, sum);
   net_put16(pkt + 6, fold(sum));
 
-  return ip_send(dst, 17, pkt, ulen);
+  r = ip_send(dst, 17, pkt, ulen);
+  release(&net_udptx_lock);
+  return r;
 }

@@ -68,6 +68,8 @@ netinit(void)
 {
   struct netdev *dev = netdev_first();
 
+  net_tx_locks_init();
+
   if (dev == 0) {
     printf("net: no netdev\n");
     return;
