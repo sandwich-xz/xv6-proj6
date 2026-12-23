@@ -1,0 +1,114 @@
+# P9 LoongArch 完整官方盘回归汇总（2026-12-23）
+# 运行: 官方盘 sdcard-la.img (x0, snapshot=on) + 顶层 disk-la.img (x1)，kernel-la，-m 1G -smp 3 -nographic -no-reboot
+# 外层 timeout 3600；原计划原始 autorun 超时
+# 结果: 进入 lmbench-musl 后 3 分钟日志无新增，于 2026-12-23 19:22:44 提前发送 SIGTERM 终止（非原超时自然结束）
+# 运行时间: start 19:14:23, end 19:22:41, elapsed_s=498；QEMU 收到 SIGTERM 后 rc=0（不是自然关机）
+# 已结束组: basic/busybox/lua/libctest/libcbench/iperf/netperf/cyclictest (musl) 共 8 组；lmbench-musl 停滞；glibc 组未开始
+# 判定: 本次运行提前终止，不能作为完整通过证据
+log: proj6/tests/evidence/p9-la-full.log.gz (raw log archived outside repo at /root/oscomp/logs/p9-la-full.log)
+size: 24583549 bytes; lines: 585137
+sha256: ddc349498a6cf1a4f6902e131c4b5f00432b8100ede8e33ceb79ffcde7022edb
+generated: 2026-12-23 19:22:58
+
+### basic-musl : END  (line 14..196)
+  autorun: autorun: done basic_testcode timedout=0 status=0
+  start_markers: 32
+  end_markers: 32
+  exit_ok: 1
+
+### busybox-musl : END  (line 199..386)
+  autorun: autorun: done busybox_testco timedout=0 status=0
+  testcases: 55
+  success: 52
+  fail_names (3):
+    - hwclock
+    - mv test_dir test
+    - rmdir test
+
+### lua-musl : END  (line 389..399)
+  autorun: autorun: done lua_testcode.s timedout=0 status=0
+  testcases: 9
+  success: 9
+
+### libctest-musl : END  (line 402..584849)
+  autorun: autorun: done libctest_testc timedout=0 status=0
+  start_markers: 217
+  end_markers: 217
+  pass: 178
+  fail_lines (39):
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [timed out]
+    - FAIL pthread_cond [timed out]
+    - FAIL pthread_tsd [status 1]
+    - FAIL setjmp [status 1]
+    - FAIL utime [status 1]
+    - FAIL daemon_failure [status 1]
+    - FAIL ftello_unflushed_append [status 1]
+    - FAIL lseek_large [status 1]
+    - FAIL pthread_robust_detach [timed out]
+    - FAIL pthread_cancel_sem_wait [status 1]
+    - FAIL pthread_cond_smasher [status 1]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [timed out]
+    - FAIL pthread_rwlock_ebusy [status 1]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL statvfs [status 1]
+    - FAIL syscall_sign_extend [status 1]
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [timed out]
+    - FAIL pthread_cond [timed out]
+    - FAIL pthread_tsd [status 1]
+    - FAIL sem_init [timed out]
+    - FAIL setjmp [status 1]
+    - FAIL tls_init [status 1]
+    - FAIL tls_local_exec [unknown]
+    - FAIL utime [status 1]
+    - FAIL daemon_failure [status 1]
+    - FAIL ftello_unflushed_append [status 1]
+    - FAIL lseek_large [status 1]
+    - FAIL pthread_robust_detach [timed out]
+    - FAIL pthread_cond_smasher [status 1]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [timed out]
+    - FAIL pthread_rwlock_ebusy [unknown]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL statvfs [status 1]
+    - FAIL syscall_sign_extend [status 1]
+    - FAIL tls_get_new_dtv [timed out]
+
+### libcbench-musl : END  (line 584852..584934)
+  autorun: autorun: done libcbench_test timedout=0 status=0
+  bench_entries: 27
+  usertrap: 3
+
+### iperf-musl : END  (line 584937..585056)
+  autorun: autorun: done iperf_testcode timedout=0 status=0
+  cases: 6
+  success: 6
+
+### netperf-musl : END  (line 585059..585110)
+  autorun: autorun: done netperf_testco timedout=0 status=0
+  cases: 5
+  success: 5
+
+### cyclictest-musl : END  (line 585113..585132)
+  autorun: autorun: done cyclictest_tes timedout=0 status=0
+  cases: 4
+  success: 0
+  fail_names (4):
+    - NO_STRESS_P1
+    - NO_STRESS_P8
+    - STRESS_P1
+    - STRESS_P8
+
+### lmbench-musl : NO-END  (line 585135..EOF)
+  last_nonempty: qemu-system-loongarch64: terminating on signal 15
+
+=== GLOBAL ===
+groups_started: 9; groups_ended: 8
+panic_lines: 0
+usertrap_lines: 5
+timedout=1_lines: 0
+watchdog_lines: 0
+exit_process/terminate-timeout line: yes
+unimplemented_syscalls: 98=583635, 283=14, 100=2, 276=1

@@ -81,21 +81,21 @@
 - 产物：`/root/oscomp/logs/h1-4-la-smoke.log`
 
 #### 1.5 LoongArch 完整盘正式运行（长跑，30 分钟–2 小时）
-- [ ] 同 1.2 规则；输出 `tests/evidence/p9-la-full.log`
+- [x] 同 1.2 规则；输出 `tests/evidence/p9-la-full.log`
 - 产物：日志 + `/root/oscomp/logs/h1-5-la-run.txt`
 
 #### 1.6 LoongArch 日志解析（约 15 分钟）
-- [ ] 同 1.3；产出 `tests/evidence/p9-la-summary.txt`
+- [x] 同 1.3；产出 `tests/evidence/p9-la-summary.txt`
 
 #### 1.7 写 P9 文档 + 更新 README（约 30 分钟）
-- [ ] 新建 `docs/proj6/P9-双架构完整官方盘回归.md`：环境、命令、结果表、失败归类、证据索引、限制
-- [ ] 更新 `README.md` 状态表（只写实测结论）
-- [ ] 更新本计划的勾选
+- [x] 新建 `docs/proj6/P9-双架构完整官方盘回归.md`：环境、命令、结果表、失败归类、证据索引、限制
+- [x] 更新 `README.md` 状态表（只写实测结论）
+- [x] 更新本计划的勾选
 
 #### 1.8 终检与提交准备
-- [ ] 复核证据：原始超时、fresh boot、无污染；两份日志 sha256 记录
-- [ ] 确认无残留 QEMU
-- [ ] 准备 commit（`docs: H1 双架构完整盘回归结果`）；**push 前先向用户确认**
+- [x] 复核证据：原始超时、fresh boot、无污染；两份日志 sha256 记录
+- [x] 确认无残留 QEMU
+- [x] 准备 commit（`docs: H1 双架构完整盘回归结果`）；**push 前先向用户确认**
 
 **验收**：1.0–1.8 全部完成；失败项有归类；文档只写已验证结论。
 

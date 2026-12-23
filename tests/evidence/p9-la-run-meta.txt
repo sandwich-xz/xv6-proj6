@@ -1,0 +1,9 @@
+start=2026-12-23 19:14:23
+qemu_rc=0
+elapsed_s=498
+end=2026-12-23 19:22:41
+kernel_la_sha256=67d1a1510b68ab35f97e31bd81bd671d0f0af8675335fcc3d8ce021dee054eb5
+disk_la_img_sha256=f30cb1f0ab54ecca088cbc2e4be1976a203ac23260c427f1d1edd095e420c6bc
+official_la_sha256=1aa79d03cf41e2a80ae4ed43771101c1e67ec8db41c3c20b77792fe6b1b85b50
+log=ddc349498a6cf1a4f6902e131c4b5f00432b8100ede8e33ceb79ffcde7022edb p9-la-full.log
+cmd: timeout 3600 qemu-system-loongarch64 -kernel kernel-la -m 1G -smp 3 -nographic -no-reboot -drive file=/tools/sdcard-la.img,if=none,format=raw,id=x0,snapshot=on -device virtio-blk-pci,drive=x0,disable-legacy=on,vectors=0 -device virtio-net-pci,netdev=net0,disable-legacy=on -netdev user,id=net0 -rtc base=utc -drive file=disk-la.img,if=none,format=raw,id=x1,snapshot=on -device virtio-blk-pci,drive=x1,disable-legacy=on,vectors=0 < /dev/null
