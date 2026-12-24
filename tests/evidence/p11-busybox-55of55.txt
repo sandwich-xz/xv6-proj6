@@ -1,0 +1,10 @@
+== busybox musl before rename (53/55) ==
+testcase busybox mv test_dir test fail
+testcase busybox rmdir test fail
+
+== busybox musl AFTER rename (RV) ==
+autorun: done busybox_testco timedout=0 status=0
+counts: {'success': 55, 'fail': 0}
+
+== busybox musl AFTER rename (LA) ==
+counts: {'success': 55, 'fail': 0}

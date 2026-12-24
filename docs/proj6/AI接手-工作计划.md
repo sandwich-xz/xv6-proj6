@@ -152,10 +152,10 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 
 ### 阶段 4：H4 busybox 剩余项与 glibc busybox（预计 1–2 天）
 
-- [x] `hwclock`：2026-12-24 实现最小 RTC 设备（major 4，init mknod /dev/rtc、/dev/rtc0；ioctl RTC_RD_TIME 0x80247009 返回当前时间）；busybox hwclock 单项 success，musl busybox 52/55→53/55
-- [ ] `mv` / `rmdir`：与阶段 6 合并（renameat + ext4 rename/rmdir）
+- [x] `hwclock`：2026-12-24 实现最小 RTC 设备（major 4，init mknod /dev/rtc、/dev/rtc0；ioctl RTC_RD_TIME 0x80247009 返回当前时间）；busybox hwclock 单项 success，musl busybox 52/55→53/55→（rename 后）55/55
+- [x] `mv` / `rmdir`：2026-12-24 实现 Linux `renameat`/`renameat2` → `vfs_rename_paths` → ext4 `e4_rename`（目录项移动/nlink/`..` 更新），rmdir 复用已有 e4_unlink（要求目录空）；musl busybox RV/LA 均 **55/55**
 - [ ] glibc busybox 原超时复跑（P3 曾卡 `sort | uniq` 且 watchdog 后有 `panic: iunlock`，P7 后未复核）
-- [ ] musl busybox 53/55 → 目标 55/55（hwclock 已过；剩 mv/rmdir 需 H6）
+- [x] musl busybox 52/55 → 55/55（hwclock + mv/rmdir 均已修；RV/LA 各验一轮 55/55）
 - [ ] 写文档 + 证据、commit + push（hwclock/dynhello 部分已并入 2026-12-24 提交）
 
 **验收**：三项失败关闭或给出明确未解原因；无回归。
@@ -171,12 +171,12 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 
 ### 阶段 6：H6 EXT4 rename/rmdir 与 extent 增长（预计 1–2 天）
 
-- [ ] VFS inode_ops rename/unlink 目录支持 + Linux `renameat` / `renameat2`
-- [ ] ext4 目录项移动、目录 nlink 调整；extent 树增长/插入（解除约 4 MiB 限制）
-- [ ] 在官方 ext4 盘挂 `/mnt`（`snapshot=on`）做 busybox `mv` / `rmdir` 与大文件回归
-- [ ] 写文档 + 证据、commit + push
+- [x] VFS inode_ops rename/unlink 目录支持 + Linux `renameat` / `renameat2`（2026-12-24 完成 rename；目录 unlink 已有）
+- [x] ext4 目录项移动、目录 nlink 调整、`..` 更新；**未做**：extent 树增长/插入（约 4 MiB 限制）
+- [x] 在官方 ext4 盘挂 `/mnt`（`snapshot=on`）做 busybox `mv` / `rmdir`（musl RV/LA 55/55）；大文件回归未做
+- [ ] 写文档 + 证据、commit + push（rename 部分 2026-12-24 已提交）
 
-**验收**：`mv` / `rmdir` 通过；大文件写回不受 4 MiB 限制；`e2fsck` 干净。
+**验收**：`mv` / `rmdir` 通过；大文件写回不受 4 MiB 限制（未做）；`e2fsck` 干净（未验）。
 
 ### 阶段 7：H7 其余官方组（按 H1 结果排，持续）
 

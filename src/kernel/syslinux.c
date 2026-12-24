@@ -36,6 +36,8 @@ extern uint64 sys_unlink(void);
 #define L_lseek 62
 #define L_exit 93
 #define L_exit_group 94
+#define L_renameat 38
+#define L_renameat2 276
 #define L_brk 214
 #define L_munmap 215
 #define L_mmap 222
@@ -1913,6 +1915,15 @@ sys_linux(uint64 num)
   case 46: // ftruncate：iperf3 用它给 /tmp 下的临时文件定大小，返回成功即可，
            // 后续 write 会按需把文件写长。
     return 0;
+  case L_renameat:
+  case L_renameat2: {
+    char oldp[MAXPATH], newp[MAXPATH];
+    if(copyinstr(p->pagetable, oldp, a1, MAXPATH) < 0)
+      return -1;
+    if(copyinstr(p->pagetable, newp, a3, MAXPATH) < 0)
+      return -1;
+    return vfs_rename_paths(oldp, newp);
+  }
   case L_unlinkat: {
     uint64 oa0 = p->trapframe->a0;
     uint64 r;

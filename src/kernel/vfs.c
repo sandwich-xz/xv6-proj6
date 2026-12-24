@@ -479,6 +479,48 @@ vfs_link(struct inode *ip, struct inode *dp, char *name)
 }
 
 int
+vfs_rename(struct inode *dp, char *oldname, struct inode *dp2, char *newname)
+{
+  if(dp == 0 || dp2 == 0 || dp->ops == 0 || dp->ops->rename == 0)
+    return -1;
+  if(dp->fstype != dp2->fstype || dp->dev != dp2->dev)
+    return -1;
+  return dp->ops->rename(dp, oldname, dp2, newname);
+}
+
+// renameat(2) 的路径层：解析 old/new 的父目录，加锁后交给后端 rename。
+int
+vfs_rename_paths(char *oldpath, char *newpath)
+{
+  struct inode *odp = 0, *ndp = 0;
+  char oldname[DIRSIZ], newname[DIRSIZ];
+  int r = -1;
+
+  if(oldpath[0] == 0 || newpath[0] == 0)
+    return -1;
+  begin_op();
+  if((odp = nameiparent(oldpath, oldname)) == 0)
+    goto out;
+  if((ndp = nameiparent(newpath, newname)) == 0)
+    goto out;
+  ilock(odp);
+  if(ndp != odp)
+    ilock(ndp);
+  if(odp->fstype == ndp->fstype && odp->dev == ndp->dev)
+    r = vfs_rename(odp, oldname, ndp, newname);
+  if(ndp != odp)
+    iunlock(ndp);
+  iunlock(odp);
+out:
+  if(ndp)
+    iput(ndp);
+  if(odp)
+    iput(odp);
+  end_op();
+  return r;
+}
+
+int
 vfs_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
 {
   if(ip == 0 || ip->ops == 0 || ip->ops->read == 0)

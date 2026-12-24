@@ -1435,6 +1435,80 @@ e4_unlink(struct inode *dp, char *name)
   return 0;
 }
 
+// rename：在目标父目录加新目录项指向同一个 inode，再删旧项；
+// 目录跨父目录移动时调整两边 nlink 并把被移目录里的 ".." 改指向新父目录。
+static int
+e4_rename(struct inode *dp, char *oldname, struct inode *dp2, char *newname)
+{
+  struct ext4_fs *fs = (struct ext4_fs *)dp->mnt->fs_private;
+  struct inode *ip, *victim;
+  int isdir, ftype;
+
+  if(dp->type != T_DIR || dp2->type != T_DIR)
+    return -1;
+  if((oldname[0] == '.' && (oldname[1] == 0 ||
+      (oldname[1] == '.' && oldname[2] == 0))) ||
+     (newname[0] == '.' && (newname[1] == 0 ||
+      (newname[1] == '.' && newname[2] == 0))))
+    return -1;
+
+  ip = e4_lookup(dp, oldname);
+  if(ip == 0)
+    return -1;
+  isdir = (ip->type == T_DIR);
+  ftype = isdir ? EXT4_FT_DIR : EXT4_FT_REG_FILE;
+
+  // 目标已存在：同 inode 直接成功；否则按 Linux 语义先删掉目标
+  //（目录必须为空，否则 e4_unlink 会失败）。
+  victim = e4_lookup(dp2, newname);
+  if(victim){
+    int same = (victim->inum == ip->inum);
+    iput(victim);
+    if(same){
+      iput(ip);
+      return 0;
+    }
+    if(e4_unlink(dp2, newname) < 0){
+      iput(ip);
+      return -1;
+    }
+  }
+
+  if(e4_dir_add(dp2, newname, ip->inum, ftype) < 0){
+    iput(ip);
+    return -1;
+  }
+  if(e4_dir_remove(dp, oldname) < 0){
+    e4_dir_remove(dp2, newname);
+    iput(ip);
+    return -1;
+  }
+
+  if(isdir && dp != dp2){
+    uint ino, bno, pos;
+    if(dp->nlink > 0)
+      dp->nlink--;
+    dp2->nlink++;
+    e4_sync_inode(dp);
+    e4_sync_inode(dp2);
+    if(e4_dir_find(ip, "..", &ino, &bno, &pos) == 0){
+      uchar *blk2 = kalloc();
+      if(blk2){
+        if(block_read_bytes(fs->dev, bno * fs->block_size, blk2,
+                            fs->block_size) == fs->block_size){
+          e4_wr32(blk2, pos, dp2->inum);
+          block_write_bytes(fs->dev, bno * fs->block_size, blk2,
+                            fs->block_size);
+        }
+        kfree(blk2);
+      }
+    }
+  }
+  e4_sync_inode(ip);
+  iput(ip);
+  return 0;
+}
+
 static int
 e4_readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
 {
@@ -1690,6 +1764,7 @@ static struct inode_ops ext4_inode_ops = {
   .create = e4_create,
   .unlink = e4_unlink,
   .link = e4_link,
+  .rename = e4_rename,
 };
 
 static struct fs_ops ext4_fs_ops = {

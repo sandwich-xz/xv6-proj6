@@ -35,6 +35,7 @@ struct inode_ops {
   struct inode *(*create)(struct inode *dp, char *name, short type, short major, short minor);
   int  (*unlink)(struct inode *dp, char *name);
   int  (*link)(struct inode *ip, struct inode *dp, char *name);
+  int  (*rename)(struct inode *dp, char *old, struct inode *dp2, char *new);
 };
 
 // Per-filesystem operations. Each backend validates and initializes a mount.
