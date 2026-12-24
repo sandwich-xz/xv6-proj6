@@ -791,10 +791,31 @@ sys_linux(uint64 num)
   case L_set_tid_address:
   case L_set_robust_list:
     return p->pid;
+  case L_ioctl: {
+    // busybox hwclock: ioctl(/dev/rtc, RTC_RD_TIME=0x80247009, struct rtc_time)
+    if ((int)a1 == 0x80247009 && a2) {
+      int rt[9];
+      uint64 t;
+      acquire(&tickslock);
+      t = ticks / 10;
+      release(&tickslock);
+      rt[0] = (int)(t % 60);                       // sec
+      rt[1] = (int)((t / 60) % 60);                // min
+      rt[2] = (int)((t / 3600) % 24);              // hour
+      rt[3] = 1 + (int)((t / 86400) % 28);         // mday
+      rt[4] = (int)((t / (86400 * 28)) % 12);      // mon (0-11)
+      rt[5] = 126 + (int)(t / (86400 * 28 * 12));  // year since 1900
+      rt[6] = (int)((t / 86400) % 7);              // wday
+      rt[7] = (int)((t / 86400) % 365);            // yday
+      rt[8] = 0;                                   // isdst
+      if (copyout(p->pagetable, a2, (char *)rt, sizeof(rt)) < 0)
+        return -1;
+    }
+    return 0;
+  }
   case L_rseq:
   case L_rt_sigprocmask:
   case L_prctl:
-  case L_ioctl:
     return 0;
   case L_rt_sigaction: {
     uint64 sa[4] = {0, 0, 0, 0};

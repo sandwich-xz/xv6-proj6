@@ -1,0 +1,11 @@
+== RV root-only dynhello ==
+init: starting sh
+$ dynhello
+ld.so: loaded libmath.so at 0x55000
+dynhello: add(2,3)=5 argc=1 argv0=dynhello
+
+== LA root-only dynhello ==
+init: starting sh
+$ dynhello
+ld.so: loaded libmath.so at 0x55000
+dynhello: add(2,3)=5 argc=1 argv0=dynhello

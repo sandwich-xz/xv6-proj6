@@ -37,6 +37,7 @@ kexec(char *path, char **argv)
   struct proc *p = myproc();
   char interp[MAXPATH];
   int hasinterp = 0;
+  int xv6interp = 0;
   uint64 interp_entry = 0, interp_base = 0, interp_size = 0;
   uint64 sz1;
 
@@ -217,6 +218,9 @@ kexec(char *path, char **argv)
         goto bad;
       interp[ph.filesz] = 0;
       hasinterp = 1;
+      xv6interp = (interp[0] == '/' && interp[1] == 'l' && interp[2] == 'd' &&
+                   interp[3] == '.' && interp[4] == 's' && interp[5] == 'o' &&
+                   interp[6] == 0);
       continue;
     }
     if(ph.type != ELF_PROG_LOAD)
@@ -468,7 +472,9 @@ kexec(char *path, char **argv)
       goto bad;
 
     // envp 数组紧跟 argv，再上才是 auxv（顺序不能变）。
-    {
+    // 项目自带 /ld.so（xv6 ABI）的约定是 argv 之后直接就是 auxv：
+    // 它用 auxv = argv + argc + 1 找 AT_ENTRY，不能夹 envp 数组。
+    if(!xv6interp){
       uint64 envarr[2];
 
       envarr[0] = envstr_sp;
@@ -553,7 +559,9 @@ kexec(char *path, char **argv)
   // 带解释器的一定是 Linux 程序；静态 Linux 程序入口在 0x10000 以上。
   // 这条标记决定 syscall 派发走 Linux 号表还是 xv6 号表，动态程序漏标会让
   // 小号 syscall（dup=23、mkdirat=34、faccessat=48、chdir=49）被当成 xv6 号。
-  p->is_linux = (hasinterp || elf.entry >= 0x10000);
+  // 项目自带 /ld.so + xv6 ABI（dynhello）不是 Linux 程序：它的入口
+  // 也在 0x10000 以上，不能只凭入口地址判 Linux。
+  p->is_linux = hasinterp ? !xv6interp : (elf.entry >= 0x10000);
 
   // Save program name for debugging.
   for(last=s=path; *s; s++)

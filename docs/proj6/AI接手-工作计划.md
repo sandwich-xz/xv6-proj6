@@ -14,7 +14,7 @@
 | 工具链 | QEMU 8.2.2（RV/LA）、riscv64-linux-gnu-gcc 13.3、loongarch64-linux-gnu-gcc-14 14.2、e2fsprogs |
 | 已验证 | `make all` 成功；RISC-V 启动 + ARP/ping OK；`dltest` / `udptest` / `tcptest` 通过 |
 | 环境问题（临时解决） | 仓库 Dockerfile 直接构建会失败：① 装了 `gcc-riscv64-unknown-elf`，被 `src/Makefile` 优先选中 → `fence.i` 报 `zifencei`；② 缺 `libc6-dev-riscv64-cross` → `bits/wordsize.h`。已在临时文件 `/root/oscomp/Dockerfile.tuna` 修复（仓库 `Dockerfile` 未改） |
-| 新发现的代码问题 | `dynhello` 当前失败：`exec.c` 的 `p->is_linux = (hasinterp || elf.entry >= 0x10000)` 把入口 `0x10198`、解释器 `/ld.so` 的 dynhello 误判为 Linux 程序，刷 `linux: unimplemented syscall 15/16`；README 写它通过，需处理 |
+| 新发现的代码问题 | ~~`dynhello` 误判~~ 2026-12-24 已修：`exec.c` 对 PT_INTERP=`/ld.so` 的程序按 xv6 ABI 处理（不判 Linux、auxv 紧跟 argv、不夹 envp）；RV/LA dynhello 恢复通过 |
 | 官方测试盘 | 已下载并校验（2026-12-22）：`/root/oscomp/tools/sdcard-rv.img`（sha256 `95973543…e378b8`）与 `sdcard-la.img`（`1aa79d03…b85b50`），与 `tests/evidence/p3-official-disks.sha256` 一致；来源为官方仓库 `oscomp/testsuits-for-oskernel` 的 release `pre-20250615`（https://github.com/oscomp/testsuits-for-oskernel/releases/tag/pre-20250615）；两个盘各 4.0GB，根目录为 `/musl`、`/glibc` 两套测试脚本 |
 
 ## 2. 硬约束
@@ -152,11 +152,11 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 
 ### 阶段 4：H4 busybox 剩余项与 glibc busybox（预计 1–2 天）
 
-- [ ] `hwclock`：确认 RV/LA 的 RTC 来源并实现；做不了就记录阻塞原因，不造假
+- [x] `hwclock`：2026-12-24 实现最小 RTC 设备（major 4，init mknod /dev/rtc、/dev/rtc0；ioctl RTC_RD_TIME 0x80247009 返回当前时间）；busybox hwclock 单项 success，musl busybox 52/55→53/55
 - [ ] `mv` / `rmdir`：与阶段 6 合并（renameat + ext4 rename/rmdir）
 - [ ] glibc busybox 原超时复跑（P3 曾卡 `sort | uniq` 且 watchdog 后有 `panic: iunlock`，P7 后未复核）
-- [ ] musl busybox 52/55 → 目标 55/55（回归）
-- [ ] 写文档 + 证据、commit + push
+- [ ] musl busybox 53/55 → 目标 55/55（hwclock 已过；剩 mv/rmdir 需 H6）
+- [ ] 写文档 + 证据、commit + push（hwclock/dynhello 部分已并入 2026-12-24 提交）
 
 **验收**：三项失败关闭或给出明确未解原因；无回归。
 
@@ -188,7 +188,7 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 
 ### 阶段 8：顺带项与收尾
 
-- [ ] 修 `dynhello` 误判：调整 `exec.c` 的 Linux ABI 判定，不误伤项目自带 `/ld.so` 动态链接；回归官方动态程序
+- [x] 修 `dynhello` 误判：调整 `exec.c` 的 Linux ABI 判定，不误伤项目自带 `/ld.so` 动态链接；回归官方动态程序（2026-12-24 已修：PT_INTERP 为 `/ld.so` 判为 xv6 ABI、跳过 envp 数组让 auxv 紧跟 argv；RV/LA dynhello 均恢复 `add(2,3)=5`，官方动态 musl libctest 无回归）
 - [ ] 把临时 Dockerfile 的修复落进仓库 `Dockerfile`（TUNA 源可选；去掉 unknown-elf + 补 cross libc 头）
 - [ ] 分支一致性：`docs/collaboration-acceptance` 仅在 GitLab；是否打 tag/Release 待定
 - [ ] 交付文档/答辩材料与最新状态同步

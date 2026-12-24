@@ -28,6 +28,9 @@ main(void)
   mknod("/dev/urandom", URANDOM, 0);
   mknod("/dev/random", URANDOM, 0);
   mknod("/dev/null", NULLDEV, 0);
+  // busybox hwclock 打开 /dev/rtc（其次 /dev/rtc0）并 ioctl(RTC_RD_TIME)
+  mknod("/dev/rtc", RTC, 0);
+  mknod("/dev/rtc0", RTC, 0);
   // 临时目录：iperf3 建流时会 mkstemp("/tmp/iperf3.XXXXXX")，
   // 没有 /tmp 就会报 "unable to create a new stream"
   mkdir("/tmp");

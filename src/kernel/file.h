@@ -53,3 +53,4 @@ extern struct devsw devsw[];
 #define CONSOLE 1
 #define URANDOM 2
 #define NULLDEV 3
+#define RTC 4   // busybox hwclock 读时间（ioctl RTC_RD_TIME）

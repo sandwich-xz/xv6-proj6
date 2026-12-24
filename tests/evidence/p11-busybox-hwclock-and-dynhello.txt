@@ -1,0 +1,11 @@
+== busybox single hwclock test ==
+counts: {'success': 1}
+testcase busybox hwclock success
+autorun: done busybox_testco timedout=0 status=0
+
+== full musl busybox after RTC ==
+counts: {'success': 53, 'fail': 2}
+testcase busybox hwclock success
+testcase busybox mv test_dir test fail
+testcase busybox rmdir test fail
+autorun: done busybox_testco timedout=0 status=0
