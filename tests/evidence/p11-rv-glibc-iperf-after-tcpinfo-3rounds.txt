@@ -1,0 +1,5 @@
+trial run start 2026-12-24 09:54:37 N=3
+trial=01 pass=1 rc=0 elapsed=31s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=02 pass=1 rc=0 elapsed=34s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=03 pass=1 rc=0 elapsed=34s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+TRIALS_DONE total=3 pass=3 fail=0 end=2026-12-24 09:56:16

@@ -1766,6 +1766,27 @@ sys_linux(uint64 num)
     } else if ((int)a1 == 6) {          // IPPROTO_TCP
       if ((int)a2 == 2)
         v = 1460;                       // TCP_MAXSEG：给 0 会让 iperf3 判定无效
+      else if ((int)a2 == 11) {         // TCP_INFO：返回全 0
+        // 之前这里没处理 TCP_INFO：只写了 4 字节 v=0、len=4，iperf3 的
+        // struct tcp_info 其余字段是未初始化栈内存，输出里出现
+        // Retr 774909488、Cwnd 65.4 GBytes 之类的巨大垃圾值。
+        int l = 0;
+        if (a4) {
+          uchar zbuf[512];
+          if (copyin(p->pagetable, (char *)&l, a4, sizeof(l)) < 0)
+            return -1;
+          if (l > (int)sizeof(zbuf))
+            l = sizeof(zbuf);
+          if (l > 0 && a3) {
+            memset(zbuf, 0, l);
+            if (copyout(p->pagetable, a3, (char *)zbuf, l) < 0)
+              return -1;
+          }
+          if (copyout(p->pagetable, a4, (char *)&l, sizeof(l)) < 0)
+            return -1;
+        }
+        return 0;
+      }
     }
     if (a3 && copyout(p->pagetable, a3, (char *)&v, sizeof(v)) < 0)
       return -1;
