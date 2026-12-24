@@ -1,0 +1,2 @@
+init: starting sh
+ALL TESTS PASSED
