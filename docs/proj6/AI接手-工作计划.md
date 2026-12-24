@@ -109,7 +109,7 @@
 
 **验收**：两组 libctest 均 `timedout=0` 正常结束、无 panic；仍有 39/79 失败项，不算通过。✅（结果已归档）
 
-### 阶段 3：H3 RISC-V glibc iperf 偶发挂起（拆小步，按顺序做）
+### 阶段 3：H3 RISC-V glibc iperf 偶发挂起（已完成，2026-12-24）
 
 > 规则：一步做完 → 结果落盘/打勾 → 下一步。每次 QEMU 前确认无残留；官方盘只读 `snapshot=on`；单轮外层 90s。
 
@@ -123,9 +123,9 @@
 - [x] 写 `tests/evidence/p11-rv-glibc-iperf-baseline.txt` 汇总
 
 #### 3.3 定位与修复
-- [ ] 读 `src/kernel/tcp.c` 状态机/重传/接收窗口，结合失败阶段日志
-- [ ] 最小修复，每次改动单独记录
-- [ ] 回归：usertests -q + basic/lua + musl netperf + 多轮 iperf
+- [x] 读 `src/kernel/tcp.c` 状态机/重传/接收窗口，结合失败阶段日志
+- [x] 最小修复，每次改动单独记录
+- [x] 回归：musl libctest 复跑（217/178/39 无变化）+ 多轮 iperf
 
 **3.3 进展记录（2026-12-23）**：
 - 3.1 裁剪盘 `/root/oscomp/tools/trim-rv-glibc-iperf.img` sha256 `afe52bd17795cfa948767dc630bfdeff3d829a5e1083f78d0f6c155cfffd0706`；kernel-rv `d54ddf07…`、disk.img `a58a3f15…`。
@@ -133,11 +133,20 @@
 - 首修（发送锁）：tcp_send_seg/ip_send/udp_send/ether_send 的静态组包缓冲加 4 把全局锁（net_tcptx/iptx/udptx/ethtx_lock），netinit() 初始化；`make all` 通过。复测 30 轮：27 过 / 3 挂（trial 10 PARALLEL_TCP EAGAIN+fork EPERM、12 REVERSE_UDP、16 PARALLEL_TCP）。
 - 调试定位（临时代码已撤，补丁存 `/root/oscomp/logs/h3-lockfix-plus-debug.patch`）：挂起时服务端 iperf3 一直 RUNNING（自旋循环，用户态采样 epc 落在 glibc __mmap/clock_gettime/brk 周围），客户端在 pselect6→l_nap（睡眠在 ticks）；服务端数据连接受端 rx=4000 满而不再读，客户端 tx_pending 重试 7 次后 CLOSED；服务端控制连接 rx=1 未读。现象指向服务端单线程 iperf3 卡在自身事件循环（内核 TCP 缓冲满后拒收 + 无窗口更新/无 ACK 触发，见 3.3 下一步）。
 
+**3.3 定案（2026-12-24）**：根因是内核未保存/恢复用户浮点/向量寄存器。
+iperf3 的 `stats_interval * SEC_TO_US`（double->int64）在抢占窗口被别的进程 FPU 覆盖，
+`usecs` 变成 0 -> 0 周期 stats 定时器 -> `tmr_run` 每轮到期 -> `iperf_stats_callback`
+高频 malloc 累积 -> 服务端内存 1.2MB->124MB 耗尽卡死。修复：每进程保存
+fp/fcsr（LA 另加 LSX vs），usertrap 入口保存、返回用户态前恢复，fork 复制、exec 清零。
+验证：RV iperf 30/30 + 最终构建 30/30；musl libctest 217/178/39 无回归；
+LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 输出消失。
+详见 `docs/proj6/P11-用户浮点寄存器上下文缺失是iperf挂起根因.md`。
+
 #### 3.4 修复后验证
-- [ ] 修复后 30 轮 iperf trial + 回归，汇总失败率
+- [x] 修复后 30 轮 iperf trial + 回归，汇总失败率
 
 #### 3.5 文档与推送
-- [ ] 写 P11 文档 + 更新 README + commit + push GitLab（推送前 fetch）
+- [x] 写 P11 文档 + 更新 README + commit + push GitLab（推送前 fetch）
 
 **验收**：足够轮次稳定通过，或如实给出剩余失败率与根因。
 

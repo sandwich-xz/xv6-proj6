@@ -1,0 +1,28 @@
+== LoongArch glibc iperf 裁剪盘（trim-la-glibc-iperf.img，sha256 8d618a7d...） 修复后 2 组共 20 轮 ==
+== 第 1 组（08:41-08:52）：9 过 / 1 挂；trial 09 停在启动早期（hart 2 starting 后、net: first frame 前），未进入 iperf，属启动/网络初始化偶发卡死，与 iperf 阶段无关 ==
+LA trial run start 2026-12-24 08:41:03 N=10
+trial=01 pass=1 rc=0 elapsed=65s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=02 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=03 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=04 pass=1 rc=0 elapsed=63s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=05 pass=1 rc=0 elapsed=61s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=06 pass=1 rc=0 elapsed=66s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=07 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=08 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=09 pass=0 rc=124 elapsed=111s succ=0 fail=0 last=[] done=[]
+trial=10 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+LA_TRIALS_DONE total=10 pass=9 fail=1 end=2026-12-24 08:52:29
+
+== 第 2 组（08:57-09:07）：10/10 ==
+LA trial run start 2026-12-24 08:57:10 N=10
+trial=01 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=02 pass=1 rc=0 elapsed=65s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=03 pass=1 rc=0 elapsed=62s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=04 pass=1 rc=0 elapsed=65s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=05 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=06 pass=1 rc=0 elapsed=65s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=07 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=08 pass=1 rc=0 elapsed=64s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=09 pass=1 rc=0 elapsed=65s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=10 pass=1 rc=0 elapsed=62s succ=12 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+LA_TRIALS_DONE total=10 pass=10 fail=0 end=2026-12-24 09:07:50

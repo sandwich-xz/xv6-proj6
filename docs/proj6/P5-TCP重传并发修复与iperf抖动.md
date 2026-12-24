@@ -82,3 +82,7 @@ flake 已消除**。最终 12 次仍有 1 次 rc=124；在 REVERSE_TCP 的连接
 - `tests/evidence/p5-rv-glibc-iperf-trials.tar.gz`：全部基线/各阶段/调试 trial 串口日志。
 - `tests/evidence/p5-rv-musl-netperf-reg.log`、`p5-la-glibc-iperf.log`、`p5-usertests-riscv.log`。
 - `tests/evidence/p5-artifacts.sha256`。
+
+---
+
+**2026-12-24 更新**：iperf 偶发挂起的最终根因不是 TCP 重传/窗口，而是内核未保存/恢复用户 FPU 寄存器（见 P11）。本文的 TCP 修复保留有效。

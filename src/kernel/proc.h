@@ -167,4 +167,12 @@ struct proc {
   struct trapframe sig_saved;
   int sig_active;
   int sig_saved_valid;
+  // 用户浮点寄存器状态：SMP/抢占式切换时必须随进程保存与恢复，
+  // 否则别的进程用 FPU 会覆盖当前进程的 f0-f31/fcsr（iperf3 等
+  // 用 double 的程序会因此产生随机错误甚至死循环）。
+  uint64 fp[32];
+  uint64 fcsr;
+#ifdef ARCH_LOONGARCH
+  uint64 vs[32][2];   // LoongArch LSX v0-v31 (128-bit)
+#endif
 };

@@ -136,6 +136,11 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  memset(p->fp, 0, sizeof(p->fp));
+  p->fcsr = 0;
+#ifdef ARCH_LOONGARCH
+  memset(p->vs, 0, sizeof(p->vs));
+#endif
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -358,6 +363,11 @@ kfork_stack(uint64 stack)
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
+  memmove(np->fp, p->fp, sizeof(np->fp));
+  np->fcsr = p->fcsr;
+#ifdef ARCH_LOONGARCH
+  memmove(np->vs, p->vs, sizeof(np->vs));
+#endif
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;

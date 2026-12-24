@@ -7,6 +7,97 @@
 #include "defs.h"
 #include "net.h"
 
+
+#ifndef ARCH_LOONGARCH
+// RISC-V: 用户态使用 FPU（SSTATUS_FS 已打开）。内核自己不用浮点，但 SMP 下
+// 每个 hart 只有一个 FP 寄存器组；进程被抢占/切换后，别的进程的 FPU 计算
+// 会覆盖现场。必须在每次从用户态进内核时保存，返回用户态前恢复。
+static void
+fpsave(struct proc *p)
+{
+  uint64 cs;
+  asm volatile("frcsr %0" : "=r"(cs));
+  p->fcsr = cs;
+  asm volatile(
+    "fsd f0,   0(%0)\n"
+    "fsd f1,   8(%0)\n"
+    "fsd f2,  16(%0)\n"
+    "fsd f3,  24(%0)\n"
+    "fsd f4,  32(%0)\n"
+    "fsd f5,  40(%0)\n"
+    "fsd f6,  48(%0)\n"
+    "fsd f7,  56(%0)\n"
+    "fsd f8,  64(%0)\n"
+    "fsd f9,  72(%0)\n"
+    "fsd f10, 80(%0)\n"
+    "fsd f11, 88(%0)\n"
+    "fsd f12, 96(%0)\n"
+    "fsd f13, 104(%0)\n"
+    "fsd f14, 112(%0)\n"
+    "fsd f15, 120(%0)\n"
+    "fsd f16, 128(%0)\n"
+    "fsd f17, 136(%0)\n"
+    "fsd f18, 144(%0)\n"
+    "fsd f19, 152(%0)\n"
+    "fsd f20, 160(%0)\n"
+    "fsd f21, 168(%0)\n"
+    "fsd f22, 176(%0)\n"
+    "fsd f23, 184(%0)\n"
+    "fsd f24, 192(%0)\n"
+    "fsd f25, 200(%0)\n"
+    "fsd f26, 208(%0)\n"
+    "fsd f27, 216(%0)\n"
+    "fsd f28, 224(%0)\n"
+    "fsd f29, 232(%0)\n"
+    "fsd f30, 240(%0)\n"
+    "fsd f31, 248(%0)\n"
+    : : "r"(p->fp) : "memory");
+}
+
+static void
+fprestore(struct proc *p)
+{
+  asm volatile(
+    "fld f0,   0(%0)\n"
+    "fld f1,   8(%0)\n"
+    "fld f2,  16(%0)\n"
+    "fld f3,  24(%0)\n"
+    "fld f4,  32(%0)\n"
+    "fld f5,  40(%0)\n"
+    "fld f6,  48(%0)\n"
+    "fld f7,  56(%0)\n"
+    "fld f8,  64(%0)\n"
+    "fld f9,  72(%0)\n"
+    "fld f10, 80(%0)\n"
+    "fld f11, 88(%0)\n"
+    "fld f12, 96(%0)\n"
+    "fld f13, 104(%0)\n"
+    "fld f14, 112(%0)\n"
+    "fld f15, 120(%0)\n"
+    "fld f16, 128(%0)\n"
+    "fld f17, 136(%0)\n"
+    "fld f18, 144(%0)\n"
+    "fld f19, 152(%0)\n"
+    "fld f20, 160(%0)\n"
+    "fld f21, 168(%0)\n"
+    "fld f22, 176(%0)\n"
+    "fld f23, 184(%0)\n"
+    "fld f24, 192(%0)\n"
+    "fld f25, 200(%0)\n"
+    "fld f26, 208(%0)\n"
+    "fld f27, 216(%0)\n"
+    "fld f28, 224(%0)\n"
+    "fld f29, 232(%0)\n"
+    "fld f30, 240(%0)\n"
+    "fld f31, 248(%0)\n"
+    : : "r"(p->fp) : "memory");
+  asm volatile("csrw fcsr, %0" : : "r"(p->fcsr));
+}
+#else
+static void fpsave(struct proc *p) { (void)p; }
+static void fprestore(struct proc *p) { (void)p; }
+#endif
+
 struct spinlock tickslock;
 uint ticks;
 
@@ -48,7 +139,9 @@ usertrap(void)
   w_stvec((uint64)kernelvec);  //DOC: kernelvec
 
   struct proc *p = myproc();
-  
+
+  fpsave(p);
+
   // save user program counter.
   p->trapframe->epc = r_sepc();
   
@@ -132,6 +225,8 @@ prepare_return(void)
 
   // set S Exception Program Counter to the saved user pc.
   w_sepc(p->trapframe->epc);
+
+  fprestore(p);
 }
 
 // interrupts and exceptions from kernel code go here via kernelvec,

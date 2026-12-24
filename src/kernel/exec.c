@@ -585,6 +585,11 @@ kexec(char *path, char **argv)
   p->trapframe->epc = entry + (hasinterp ? 0 : main_shift);  // initial program counter
 #endif
   p->trapframe->sp = sp; // initial stack pointer
+  memset(p->fp, 0, sizeof(p->fp));
+  p->fcsr = 0;
+#ifdef ARCH_LOONGARCH
+  memset(p->vs, 0, sizeof(p->vs));
+#endif
 
   // close-on-exec：Linux 程序（ash 等）依赖它把管道端关掉，否则对端永远等不到 EOF。
   close_cloexec(p);

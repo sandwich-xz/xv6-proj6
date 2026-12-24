@@ -74,6 +74,160 @@ trapinithart(void)
   w_csr_merrentry((uint64)handle_merr);
 }
 
+
+// LoongArch user FPU(f0-f31/fcsr0) and LSX(v0-v31) are enabled (EUEN_FPE|EUEN_SXE).
+// A hart has only one register bank, so save on user->kernel and restore on
+// kernel->user, otherwise preemptive switches clobber them across processes.
+static void
+fpsave(struct proc *p)
+{
+  uint64 cs;
+  asm volatile("movfcsr2gr %0, $fcsr0" : "=r"(cs));
+  p->fcsr = cs;
+  asm volatile(
+    "fst.d $f0, %0, 0\n"
+    "fst.d $f1, %0, 8\n"
+    "fst.d $f2, %0, 16\n"
+    "fst.d $f3, %0, 24\n"
+    "fst.d $f4, %0, 32\n"
+    "fst.d $f5, %0, 40\n"
+    "fst.d $f6, %0, 48\n"
+    "fst.d $f7, %0, 56\n"
+    "fst.d $f8, %0, 64\n"
+    "fst.d $f9, %0, 72\n"
+    "fst.d $f10, %0, 80\n"
+    "fst.d $f11, %0, 88\n"
+    "fst.d $f12, %0, 96\n"
+    "fst.d $f13, %0, 104\n"
+    "fst.d $f14, %0, 112\n"
+    "fst.d $f15, %0, 120\n"
+    "fst.d $f16, %0, 128\n"
+    "fst.d $f17, %0, 136\n"
+    "fst.d $f18, %0, 144\n"
+    "fst.d $f19, %0, 152\n"
+    "fst.d $f20, %0, 160\n"
+    "fst.d $f21, %0, 168\n"
+    "fst.d $f22, %0, 176\n"
+    "fst.d $f23, %0, 184\n"
+    "fst.d $f24, %0, 192\n"
+    "fst.d $f25, %0, 200\n"
+    "fst.d $f26, %0, 208\n"
+    "fst.d $f27, %0, 216\n"
+    "fst.d $f28, %0, 224\n"
+    "fst.d $f29, %0, 232\n"
+    "fst.d $f30, %0, 240\n"
+    "fst.d $f31, %0, 248\n"
+    : : "r"(p->fp) : "memory");
+  asm volatile(
+    "vst $vr0, %0, 0\n"
+    "vst $vr1, %0, 16\n"
+    "vst $vr2, %0, 32\n"
+    "vst $vr3, %0, 48\n"
+    "vst $vr4, %0, 64\n"
+    "vst $vr5, %0, 80\n"
+    "vst $vr6, %0, 96\n"
+    "vst $vr7, %0, 112\n"
+    "vst $vr8, %0, 128\n"
+    "vst $vr9, %0, 144\n"
+    "vst $vr10, %0, 160\n"
+    "vst $vr11, %0, 176\n"
+    "vst $vr12, %0, 192\n"
+    "vst $vr13, %0, 208\n"
+    "vst $vr14, %0, 224\n"
+    "vst $vr15, %0, 240\n"
+    "vst $vr16, %0, 256\n"
+    "vst $vr17, %0, 272\n"
+    "vst $vr18, %0, 288\n"
+    "vst $vr19, %0, 304\n"
+    "vst $vr20, %0, 320\n"
+    "vst $vr21, %0, 336\n"
+    "vst $vr22, %0, 352\n"
+    "vst $vr23, %0, 368\n"
+    "vst $vr24, %0, 384\n"
+    "vst $vr25, %0, 400\n"
+    "vst $vr26, %0, 416\n"
+    "vst $vr27, %0, 432\n"
+    "vst $vr28, %0, 448\n"
+    "vst $vr29, %0, 464\n"
+    "vst $vr30, %0, 480\n"
+    "vst $vr31, %0, 496\n"
+    : : "r"(p->vs) : "memory");
+}
+
+static void
+fprestore(struct proc *p)
+{
+  asm volatile(
+    "fld.d $f0, %0, 0\n"
+    "fld.d $f1, %0, 8\n"
+    "fld.d $f2, %0, 16\n"
+    "fld.d $f3, %0, 24\n"
+    "fld.d $f4, %0, 32\n"
+    "fld.d $f5, %0, 40\n"
+    "fld.d $f6, %0, 48\n"
+    "fld.d $f7, %0, 56\n"
+    "fld.d $f8, %0, 64\n"
+    "fld.d $f9, %0, 72\n"
+    "fld.d $f10, %0, 80\n"
+    "fld.d $f11, %0, 88\n"
+    "fld.d $f12, %0, 96\n"
+    "fld.d $f13, %0, 104\n"
+    "fld.d $f14, %0, 112\n"
+    "fld.d $f15, %0, 120\n"
+    "fld.d $f16, %0, 128\n"
+    "fld.d $f17, %0, 136\n"
+    "fld.d $f18, %0, 144\n"
+    "fld.d $f19, %0, 152\n"
+    "fld.d $f20, %0, 160\n"
+    "fld.d $f21, %0, 168\n"
+    "fld.d $f22, %0, 176\n"
+    "fld.d $f23, %0, 184\n"
+    "fld.d $f24, %0, 192\n"
+    "fld.d $f25, %0, 200\n"
+    "fld.d $f26, %0, 208\n"
+    "fld.d $f27, %0, 216\n"
+    "fld.d $f28, %0, 224\n"
+    "fld.d $f29, %0, 232\n"
+    "fld.d $f30, %0, 240\n"
+    "fld.d $f31, %0, 248\n"
+    : : "r"(p->fp) : "memory");
+  asm volatile(
+    "vld $vr0, %0, 0\n"
+    "vld $vr1, %0, 16\n"
+    "vld $vr2, %0, 32\n"
+    "vld $vr3, %0, 48\n"
+    "vld $vr4, %0, 64\n"
+    "vld $vr5, %0, 80\n"
+    "vld $vr6, %0, 96\n"
+    "vld $vr7, %0, 112\n"
+    "vld $vr8, %0, 128\n"
+    "vld $vr9, %0, 144\n"
+    "vld $vr10, %0, 160\n"
+    "vld $vr11, %0, 176\n"
+    "vld $vr12, %0, 192\n"
+    "vld $vr13, %0, 208\n"
+    "vld $vr14, %0, 224\n"
+    "vld $vr15, %0, 240\n"
+    "vld $vr16, %0, 256\n"
+    "vld $vr17, %0, 272\n"
+    "vld $vr18, %0, 288\n"
+    "vld $vr19, %0, 304\n"
+    "vld $vr20, %0, 320\n"
+    "vld $vr21, %0, 336\n"
+    "vld $vr22, %0, 352\n"
+    "vld $vr23, %0, 368\n"
+    "vld $vr24, %0, 384\n"
+    "vld $vr25, %0, 400\n"
+    "vld $vr26, %0, 416\n"
+    "vld $vr27, %0, 432\n"
+    "vld $vr28, %0, 448\n"
+    "vld $vr29, %0, 464\n"
+    "vld $vr30, %0, 480\n"
+    "vld $vr31, %0, 496\n"
+    : : "r"(p->vs) : "memory");
+  asm volatile("movgr2fcsr $fcsr0, %0" : : "r"(p->fcsr));
+}
+
 void
 usertrap(void)
 {
@@ -87,7 +241,9 @@ usertrap(void)
   w_csr_eentry((uint64)kernelvec);
 
   struct proc *p = myproc();
-  
+
+  fpsave(p);
+
   p->trapframe->era = r_csr_era();
   ecode = (r_csr_estat() & CSR_ESTAT_ECODE) >> 16;
   
@@ -142,6 +298,8 @@ usertrapret(void)
   w_csr_prmd(x);
 
   w_csr_era(p->trapframe->era);
+
+  fprestore(p);
 
   volatile uint64 pgdl = (uint64)(p->pagetable);
 

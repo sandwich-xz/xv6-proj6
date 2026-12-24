@@ -27,7 +27,7 @@
 | `make all`（RV+LA） | 通过 | `p8-artifacts.sha256` |
 | RISC-V `usertests -q` | **ALL TESTS PASSED** | `p8-usertests-riscv.log` |
 | RISC-V musl busybox | **52/55**；剩余 `hwclock` `mv` `rmdir` | P8 文档、`p8-busybox-after-proc.log` |
-| RISC-V glibc iperf | **偶发未根治**：P5 最终配置 12 次 11 过、1 次挂起 | P5 文档、`p5-tcp-trial-summary.txt` |
+| RISC-V glibc iperf | **已根治（P11）**：根因是用户 FPU 寄存器未保存/恢复；修复后 30/30 + 复测 30/30 | P11 文档、`p11-rv-glibc-iperf-fp-summary.txt` |
 | LoongArch glibc iperf | 最终产物 6/6 success（38s） | `p7-la-glibc-iperf.log` |
 | libctest-musl | 217 test END / 39 FAIL；组结束 timedout=0 | P6 文档、`p6-rv-libctest-sigwait.log.gz` |
 | libctest-glibc | 已修掉 fscanf `panic ilock`；300s 短超时下 189 END/67 FAIL 未完成；更长试验 stopped at 109 END/39 FAIL | P7 文档、`p9-libctest-long-partial.log` |
@@ -127,7 +127,13 @@ timeout 3600 qemu-system-riscv64 -machine virt -bios default -kernel kernel-rv -
 按类别整理失败（pthread/sem/TLS 需线程模型，utime/statvfs/lseek_large 等是单独语义）。
 若成功，最好用当前顶层 root 再跑一遍 libctest-musl（P6 的 217/39 是 P7/P8 前的结果）。
 
-### H3 RISC-V glibc iperf 偶发 PARALLEL_UDP/若干阶段挂起
+### H3 RISC-V glibc iperf 偶发 PARALLEL_UDP/若干阶段挂起（已解决，见 P11）
+
+> 2026-12-24 更新：根因已找到并修复——内核未保存/恢复用户 FPU 寄存器，
+> iperf3 的 double 运算被抢占污染，统计定时器 usecs=0 造成 malloc 风暴耗尽内存。
+> 修复后 RISC-V iperf 30/30（再复测 30/30），LoongArch 19/20（另 1 次为启动早期
+> 卡死）。详见 `docs/proj6/P11-用户浮点寄存器上下文缺失是iperf挂起根因.md`。
+> 以下为历史记录。
 
 P5 修复了真实 TCP bug（重传 payload 从未复制到 `t->tx`、`TCP_ACCEPTQ 4→16` 且
 满队丢 SYN、`REXMIT_TICKS 30→10`、`tcp_timer` 加 tcb 锁、`tcp_alloc` 原子 claim）。
