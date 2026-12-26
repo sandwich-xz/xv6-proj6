@@ -8,18 +8,16 @@ has exact QEMU commands and evidence index; its top block notes 2026-12-26 updat
 ## Snapshot (2026-12-26)
 
 - **Code/tests now:** busybox musl and glibc **55/55 on both RISC-V and LoongArch** (trimmed official disk).
-- **lmbench-musl group completed on both architectures** on a trimmed official disk:
-  `OS COMP TEST GROUP END lmbench-musl`, `autorun: done lmbench_testco timedout=0 status=0`.
-  Evidence: `tests/evidence/p16-rv-lmbench-musl.log`, `p16-la-lmbench-musl.log`.
-  This is **not** a rerun of the full official disk; groups after lmbench were not reached.
+- **2026-12-26 RV full official disk run reached all 24 groups** (musl+glibc): 22 groups END, ltp-musl/glibc timed out at 300s, no panic. lmbench/unixbench/iozone/glibc groups all END. Evidence: `tests/evidence/p17-rv-full-before-select-fix.log`.
+  That build's netperf 1/5 was a SIGCHLD-induced select EINTR regression, fixed afterwards; trimmed netperf 10/10 (P17).
 - Regressions: RV `usertests -q` `ALL TESTS PASSED`; RV iperf 3/3; musl/glibc busybox 55/55.
-- **Still open:** full official 4GB disk rerun (RV+LA); H5 pthread/futex/TLS/socketpair/SysV shm;
-  H6 EXT4 extent growth (>4 MiB); H7 unixbench/iozone/ltp/glibc groups; glibc lmbench.
+- **Still open:** full official **LA** disk; LTP timeouts; H5 pthread/futex/TLS/socketpair/SysV shm;
+  H6 EXT4 extent growth (>4 MiB); cyclictest/libcbench; a final RV full-disk rerun with the select fix.
 
 ## Priority queue
 
-1. Rerun the **full official disk** (original autorun timeouts, fresh boot) now that lmbench no longer blocks;
-   verify glibc groups and record per-group markers.
+1. Run the **full official LA disk** (original autorun timeouts, fresh boot) and, if time, a final RV full run
+   with the select fix; record per-group markers.
 2. H5 threads (clone(CLONE_VM) + futex + TLS) for libcbench/cyclictest.
 3. H6 extent growth for >4 MiB files.
 4. H7 unixbench / iozone / ltp / glibc group triage.
