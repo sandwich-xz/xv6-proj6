@@ -45,6 +45,9 @@ uchar si[112]; // sizeof(struct sysinfo) on riscv64
   **55 success / 0 fail**，`autorun: done busybox_testco timedout=0 status=0`；
 - 复跑 musl busybox 盘（`/tmp/sdcard-busybox.img`，含 basic + lua）：
   musl busybox **55/55**，basic/lua 各 4 组均 `timedout=0`，无 panic。
+- LoongArch glibc busybox（官方 LA 盘同样只保留 `/glibc/busybox_testcode.sh`，
+  `kernel-la`/`disk-la.img`，官方 LA QEMU 布局）：**55/55 success**，0 fail，
+  `autorun: done busybox_testco timedout=0 status=0`。
 
 证据：
 
@@ -53,10 +56,11 @@ uchar si[112]; // sizeof(struct sysinfo) on riscv64
 - `tests/evidence/p14-busybox-glibc-meta.txt`
 - `tests/evidence/p14-busybox-musl-after.log`（musl busybox 回归 55/55）
 - `tests/evidence/p14-usertests-riscv.log`（ALL TESTS PASSED）
+- `tests/evidence/p14-busybox-glibc-la.log`（LoongArch glibc busybox 55/55）
 
 ## 5. 说明
 
-- 只验证了 RISC-V glibc busybox；LoongArch glibc busybox 未测（LoongArch musl
-  busybox 先前已 55/55）。
+- RISC-V 与 LoongArch 的 glibc busybox 均验证 **55/55**；LoongArch musl busybox
+  先前已 55/55。
 - 这个修复减少了两个系统调用的 copyout 长度，没有改动成功路径的数据内容；
   musl 回归和 usertests 已覆盖。
