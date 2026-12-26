@@ -1876,6 +1876,8 @@ sys_linux(uint64 num)
     *(uint64 *)(st + 32) = 16000;               // f_bavail
     *(uint64 *)(st + 40) = 2048;                // f_files
     *(uint64 *)(st + 48) = 1024;                // f_ffree
+    *(uint64 *)(st + 64) = 255;                 // f_namelen
+    *(uint64 *)(st + 72) = 4096;                // f_frsize (statvfs expects nonzero)
     if (a1 && copyout(p->pagetable, a1, (char *)st, sizeof(st)) < 0)
       return -1;
     return 0;
@@ -1893,8 +1895,10 @@ sys_linux(uint64 num)
     uchar si[112]; // Linux riscv64: sizeof(struct sysinfo) = 112; writing 128 smashed the caller stack
     memset(si, 0, sizeof(si));
     *(uint64 *)(si + 0) = (uint64)ticks / 10;  // uptime (10 Hz ticks)
-    *(uint64 *)(si + 16) = 128ULL * 1024 * 1024; // totalram
-    *(uint64 *)(si + 24) = 96ULL * 1024 * 1024;  // freeram
+    *(uint64 *)(si + 32) = 128ULL * 1024 * 1024; // totalram (after loads[3] at 8..31)
+    *(uint64 *)(si + 40) = 96ULL * 1024 * 1024;  // freeram
+    *(uint16 *)(si + 80) = 1;                    // procs
+    *(uint32 *)(si + 104) = 1;                   // mem_unit = 1 byte
     if (a0 && copyout(p->pagetable, a0, (char *)si, sizeof(si)) < 0)
       return -1;
     return 0;

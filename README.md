@@ -64,7 +64,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | glibc busybox（裁剪盘） | **RISC-V 55/55；LoongArch 55/55**（2026-12-26 P14：修复 statfs/sysinfo 结构体 copyout 越界写导致 `*** stack smashing detected ***`），组 timedout=0 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
 | 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：均跑完 8 个 musl 组后卡在 lmbench-musl `latency measurements`；RISC-V 等外层 3600s 超时截断，LoongArch 确认停滞 3 分钟后提前终止；glibc 组未跑到，不能算完整通过（见 P9）。2026-12-26 在 FPU 修复后用只含 lmbench 的官方裁剪盘复测，仍 3m20 无输出（P12） |
-| libctest（RISC-V 裁剪盘，原始超时） | musl 217 END / 178 Pass / 39 FAIL；glibc 217 END / 138 Pass / 79 FAIL；两组均 timedout=0 正常结束、无 panic（P10，2026-12-23） |
+| libctest（RISC-V 裁剪盘，原始超时） | **2026-12-26 P15 后复跑：musl 217 END / 180 Pass / 37 FAIL；glibc 217 END / 141 Pass / 76 FAIL**；均 timedout=0、无 panic，`statvfs` 已通过（P10 旧计数 178/39、138/79） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
 
@@ -94,6 +94,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P12-lmbench-fpu后仍停滞.md` | 2026-12-26 复测：在 P11 FPU 修复后的最新代码上只跑 lmbench-musl，仍在 `latency measurements` 停滞 3m20 无输出（非完整超时）；H1 仍被它阻塞 |
 | `docs/proj6/P13-lmbench初步跟踪.md` | 2026-12-26 lmbench 临时 syscall trace：循环在 `benchmp_interval`→`init_timing`→`compute_enough` 的 getrusage/clock_gettime 校准；试填 rusage 与 RISC-V 高分辨率时钟均未解决（未提交试修） |
 | `docs/proj6/P14-glibc-busybox-55of55.md` | 2026-12-26 glibc busybox 52/55→55/55（RISC-V），LoongArch 也 55/55：`statfs` 120B、`sysinfo` 112B，原 128B copyout 越界写破坏 stack canary；已修并回归 |
+| `docs/proj6/P15-statfs-sysinfo字段修正与libctest改进.md` | 2026-12-26 P15：补 statfs `f_namelen`/`f_frsize`，修 sysinfo `totalram`/`freeram` 偏移与 `mem_unit`；glibc libctest 141/76、musl 180/37，`statvfs` 通过，busybox `df`/`free`/`uptime` 输出正常 |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
