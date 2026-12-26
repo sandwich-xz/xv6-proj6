@@ -91,6 +91,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P10-libctest-glibc完成与musl复跑.md` | 2026-12-23 H2：glibc libctest 在原始 2400s 超时下跑完（217 END / 138 Pass / 79 FAIL），musl 复跑（217 END / 178 Pass / 39 FAIL）与失败归类 |
 | `docs/proj6/P11-用户浮点寄存器上下文缺失是iperf挂起根因.md` | 2026-12-24 H3 根因：用户 FPU/LSX 寄存器未保存/恢复 → iperf3 统计定时器 usecs=0 → 服务端高频 malloc 耗尽内存卡死；修复后 RV iperf 30/30、musl libctest 无回归、LA 19/20 |
 | `docs/proj6/P12-lmbench-fpu后仍停滞.md` | 2026-12-26 复测：在 P11 FPU 修复后的最新代码上只跑 lmbench-musl，仍在 `latency measurements` 停滞 3m20 无输出（非完整超时）；H1 仍被它阻塞 |
+| `docs/proj6/P13-lmbench初步跟踪.md` | 2026-12-26 lmbench 临时 syscall trace：循环在 `benchmp_interval`→`init_timing`→`compute_enough` 的 getrusage/clock_gettime 校准；试填 rusage 与 RISC-V 高分辨率时钟均未解决（未提交试修） |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
