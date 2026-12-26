@@ -62,7 +62,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
 | RISC-V busybox（裁剪盘） | **55/55 success**（2026-12-24：RTC 设备修 hwclock，Linux `renameat/renameat2` + ext4 rename 修 mv/rmdir），组正常结束 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
-| 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：均跑完 8 个 musl 组后卡在 lmbench-musl `latency measurements`；RISC-V 等外层 3600s 超时截断，LoongArch 确认停滞 3 分钟后提前终止；glibc 组未跑到，不能算完整通过（见 P9） |
+| 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：均跑完 8 个 musl 组后卡在 lmbench-musl `latency measurements`；RISC-V 等外层 3600s 超时截断，LoongArch 确认停滞 3 分钟后提前终止；glibc 组未跑到，不能算完整通过（见 P9）。2026-12-26 在 FPU 修复后用只含 lmbench 的官方裁剪盘复测，仍 3m20 无输出（P12） |
 | libctest（RISC-V 裁剪盘，原始超时） | musl 217 END / 178 Pass / 39 FAIL；glibc 217 END / 138 Pass / 79 FAIL；两组均 timedout=0 正常结束、无 panic（P10，2026-12-23） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
@@ -90,6 +90,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P9-双架构完整官方盘回归.md` | 2026-12-22/23 H1 双架构完整官方盘回归：8 个 musl 组结果、lmbench 阻塞、超时/提前终止说明与证据 |
 | `docs/proj6/P10-libctest-glibc完成与musl复跑.md` | 2026-12-23 H2：glibc libctest 在原始 2400s 超时下跑完（217 END / 138 Pass / 79 FAIL），musl 复跑（217 END / 178 Pass / 39 FAIL）与失败归类 |
 | `docs/proj6/P11-用户浮点寄存器上下文缺失是iperf挂起根因.md` | 2026-12-24 H3 根因：用户 FPU/LSX 寄存器未保存/恢复 → iperf3 统计定时器 usecs=0 → 服务端高频 malloc 耗尽内存卡死；修复后 RV iperf 30/30、musl libctest 无回归、LA 19/20 |
+| `docs/proj6/P12-lmbench-fpu后仍停滞.md` | 2026-12-26 复测：在 P11 FPU 修复后的最新代码上只跑 lmbench-musl，仍在 `latency measurements` 停滞 3m20 无输出（非完整超时）；H1 仍被它阻塞 |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |

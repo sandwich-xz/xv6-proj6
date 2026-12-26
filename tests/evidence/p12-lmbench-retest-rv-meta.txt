@@ -1,0 +1,12 @@
+P12 lmbench post-FPU-fix retest (2026-12-26)
+Base: latest HEAD 5d6fa99 (code same as bf74bad + docs/PPT)
+Kernel/root: top-level kernel-rv + disk.img after make all from current source
+x0: /tmp/lmbench-only-rv.img = official RV disk trimmed to only /musl/lmbench_testcode.sh
+QEMU official RV layout (virt, -bios default, -m 128M -smp 3, snapshot=on), outer timeout 1200s.
+Started 2026-12-26 10:05:00 CST.
+At 10:08:20 (3m20s after start; lmbench started around 10:04?? per log) log still only:
+  #### OS COMP TEST GROUP START lmbench-musl ####
+  latency measurements
+(no lat_syscall output, no panic). Stopped early by developer; not a complete timeout.
+Conclusion: P11 FPU context fix alone does NOT resolve the lmbench lat_syscall hang.
+H1 full-disk regression remains blocked at lmbench-musl.
