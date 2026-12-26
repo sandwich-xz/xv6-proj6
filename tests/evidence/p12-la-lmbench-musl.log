@@ -1,0 +1,54 @@
+=== attempt 1 12:35:11 ===
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 2 starting
+hart 1 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 1 scripts in /mnt/musl
+autorun: running lmbench_testco
+#### OS COMP TEST GROUP START lmbench-musl ####
+latency measurements
+Simple syscall: 5.4477 microseconds
+Simple read: 7.2132 microseconds
+Simple write: 6.6579 microseconds
+Simple stat: 1842.5461 microseconds
+Simple fstat: 42.9182 microseconds
+Simple open/close: 1985.5596 microseconds
+Select on 100 fd's: 15.2587 microseconds
+Signal handler installation: 7.7674 microseconds
+Signal handler overhead: 4.9937 microseconds
+Pipe latency: 195.2776 microseconds
+Process fork+exit: 36666.6667 microseconds
+Process fork+execve: 36666.6667 microseconds
+Process fork+/bin/sh -c: 39999.9667 microseconds
+File /var/tmp/XXX write bandwidth:655 KB/sec
+Pagefaults on /var/tmp/XXX: -97.6562 microseconds
+0.524288 133333
+file system latency
+0k	144	80	83
+1k	56	56	84
+4k	62	56	89
+10k	42	35	72
+Bandwidth measurements
+Pipe bandwidth: 2.56 MB/sec
+0.524288 4.29
+0.524288 3.63
+0.524288 18172.09
+0.524288 3.63
+context switch overhead
+
+"size=32k ovr=122.06
+2 19.95
+4 8.60
+64 2.94
+#### OS COMP TEST GROUP END lmbench-musl ####
+autorun: done lmbench_testco timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: scanning /mnt
+autorun: all test scripts finished

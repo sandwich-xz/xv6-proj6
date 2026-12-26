@@ -150,13 +150,13 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 
 **验收**：足够轮次稳定通过，或如实给出剩余失败率与根因。
 
-### 阶段 4：H4 busybox 剩余项与 glibc busybox（预计 1–2 天）
+### 阶段 4：H4 busybox 剩余项与 glibc busybox（已完成，2026-12-26）
 
 - [x] `hwclock`：2026-12-24 实现最小 RTC 设备（major 4，init mknod /dev/rtc、/dev/rtc0；ioctl RTC_RD_TIME 0x80247009 返回当前时间）；busybox hwclock 单项 success，musl busybox 52/55→53/55→（rename 后）55/55
 - [x] `mv` / `rmdir`：2026-12-24 实现 Linux `renameat`/`renameat2` → `vfs_rename_paths` → ext4 `e4_rename`（目录项移动/nlink/`..` 更新），rmdir 复用已有 e4_unlink（要求目录空）；musl busybox RV/LA 均 **55/55**
-- [ ] glibc busybox 原超时复跑（P3 曾卡 `sort | uniq` 且 watchdog 后有 `panic: iunlock`，P7 后未复核）
+- [x] glibc busybox 原超时复跑：2026-12-26 修复 statfs/sysinfo 结构体越界后，RV/LA 均 **55/55 success**，组正常结束（P12）
 - [x] musl busybox 52/55 → 55/55（hwclock + mv/rmdir 均已修；RV/LA 各验一轮 55/55）
-- [ ] 写文档 + 证据、commit + push（hwclock/dynhello 部分已并入 2026-12-24 提交）
+- [x] 写文档 + 证据、commit + push（glibc busybox 与 lmbench 修复见 P12，2026-12-26）
 
 **验收**：三项失败关闭或给出明确未解原因；无回归。
 
@@ -181,7 +181,7 @@ LA iperf 19/20（1 次为启动早期卡死，非 iperf 阶段）；nan/5887450 
 ### 阶段 7：H7 其余官方组（按 H1 结果排，持续）
 
 - [ ] `unixbench`：P7 修复后复跑，看 `panic: ilock` 是否消失
-- [ ] `lmbench`：定位卡在 `latency measurements` 的原因
+- [x] `lmbench`：2026-12-26 已修复 select/pipe、getppid、rlimit、信号、/var/tmp 重定向等根因；RV/LA 裁剪盘 lmbench-musl 组完整结束（P12）；完整官方整盘尚未重跑
 - [ ] `iozone`：SysV shm（`shmget` 194 等）
 - [ ] `ltp`：超时与大量 FAIL 的归类、逐项收敛
 - [ ] `busybox-glibc` / `libcbench` / `cyclictest`（与阶段 5 衔接）
