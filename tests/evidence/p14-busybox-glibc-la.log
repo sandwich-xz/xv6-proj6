@@ -1,0 +1,197 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 2 starting
+hart 1 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: scanning /mnt/glibc
+autorun: discovered 1 scripts in /mnt/glibc
+autorun: running busybox_testco
+#### OS COMP TEST GROUP START busybox-glibc ####
+#### independent command test
+testcase busybox echo "#### independent command test" success
+testcase busybox ash -c exit success
+testcase busybox sh -c exit success
+bbb
+testcase busybox basename /aaa/bbb success
+    January 1970
+Su Mo Tu We Th Fr Sa
+             1  2  3
+ 4  5  6  7  8  9 10
+11 12 13 14 15 16 17
+18 19 20 21 22 23 24
+25 26 27 28 29 30 31
+                     
+testcase busybox cal success
+[H[Jtestcase busybox clear success
+Thu Jan  1 00:00:10 UTC 1970
+testcase busybox date success
+Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/root               131072     67072     64000  51% /
+/dev/vda                131072     67072     64000  51% /mnt
+testcase busybox df success
+/aaa
+testcase busybox dirname /aaa/bbb success
+testcase busybox dmesg success
+4	./basic/mnt
+1974	./basic
+17445	./lib
+228	./ltp/bin
+212	./ltp/runtest
+5	./ltp/scenario_group
+29	./ltp/testscripts
+44	./ltp/testcases/bin/ftrace_stress
+2638	./ltp/testcases/bin/datafiles
+1743984	./ltp/testcases/bin
+7	./ltp/testcases/data/ar01
+58	./ltp/testcases/data/file01
+7	./ltp/testcases/data/ld01
+138	./ltp/testcases/data/ldd01
+104	./ltp/testcases/data/nm01
+7	./ltp/testcases/data/unzip01
+5	./ltp/testcases/data/binfmt_misc02
+5	./ltp/testcases/data/ima_kexec
+6	./ltp/testcases/data/ima_keys
+5	./ltp/testcases/data/ima_policy
+5	./ltp/testcases/data/ima_selinux
+9	./ltp/testcases/data/lvm
+5	./ltp/testcases/data/mc_member
+362	./ltp/testcases/data
+1744349	./ltp/testcases
+182	./ltp/libkirk
+526	./ltp/metadata
+1745723	./ltp
+1795552	.
+testcase busybox du success
+2
+testcase busybox expr 1 + 1 success
+testcase busybox false success
+testcase busybox true success
+/bin/ls
+testcase busybox which ls success
+Linux
+testcase busybox uname success
+ 00:00:20 up 0 min,  0 users,  load average: 0.00, 2048.00, 1536.00
+testcase busybox uptime success
+abcntestcase busybox printf "abcn" success
+PID   USER     TIME  COMMAND
+testcase busybox ps success
+/mnt/glibc
+testcase busybox pwd success
+              total        used        free      shared  buff/cache   available
+Mem:              0           0           0           0           0       98304
+-/+ buffers/cache:            0           0
+Swap:             0           0           0
+testcase busybox free success
+Thu Jan  1 00:00:25 2026  0.000000 seconds
+testcase busybox hwclock success
+testcase busybox sh -c 'sleep 5' & ./busybox kill $! success
+[1;32marithoh[m         [1;32mflushdisk[m       [1;32mlat_select[m      [1;32mpar_mem[m
+[1;34mbasic[m           [1;32mfstime[m          [1;32mlat_sem[m         [1;32mpar_ops[m
+[1;32mbusy[m            [1;32mgetopt[m          [1;32mlat_sig[m         [1;32mpipe[m
+[1;32mbusybox[m         [1;32mgfx-x11[m         [1;32mlat_syscall[m     [1;32mrandom.lua[m
+[1;32mbusybox_cmd.tx[m  [1;32mhackbench[m       [1;32mlat_tcp[m         [1;32mregister[m
+[1;32mbusybox_testco[m  [1;32mhanoi[m           [1;32mlat_udp[m         [1;32mremove.lua[m
+[1;32mbw_file_rd[m      [1;32mhello[m           [1;32mlat_unix[m        [1;32mrhttp[m
+[1;32mbw_mem[m          [1;32mindex.base[m      [1;32mlat_unix_conne[m  [1;32mround_num.lua[m
+[1;32mbw_mmap_rd[m      [1;32mint[m             [1;32mlat_usleep[m      [1;32mrun-dynamic.sh[m
+[1;32mbw_pipe[m         [1;32miozone[m          [1;34mlib[m             [1;32mrun-static.sh[m
+[1;32mbw_tcp[m          [1;32miperf3[m          [1;32mlibc-bench[m      [1;32mruntest.exe[m
+[1;32mbw_unix[m         [1;32mlat_cmd[m         [1;32mline[m            [1;32mseek[m
+[1;32mcache[m           [1;32mlat_connect[m     [1;32mlmbench[m         [1;32mshort[m
+[1;32mclock[m           [1;32mlat_ctx[m         [1;32mlmbench_all[m     [1;32msin30.lua[m
+[1;32mcontext1[m        [1;32mlat_dram_page[m   [1;32mlmdd[m            [1;32msort.lua[m
+[1;32mcyclictest[m      [1;32mlat_fcntl[m       [1;32mlmhttp[m          [1;32mspawn[m
+[1;32mdate.lua[m        [1;32mlat_fifo[m        [1;32mlong[m            [1;32mstream[m
+[1;32mdhry2[m           [1;32mlat_fs[m          [1;32mloop_o[m          [1;32mstrings.lua[m
+[1;32mdhry2reg[m        [1;32mlat_http[m        [1;32mlooper[m          [1;32msyscall[m
+[1;32mdisk[m            [1;32mlat_mem_rd[m      [1;34mltp[m             [1;32mtest.sh[m
+[1;32mdlopen_dso.so[m   [1;32mlat_mmap[m        [1;32mlua[m             [1;32mtiming_o[m
+[1;32mdouble[m          [1;32mlat_ops[m         [1;32mmax_min.lua[m     [1;32mtlb[m
+[1;32menough[m          [1;32mlat_pagefault[m   [1;32mmemsize[m         [1;32mtls_get_new-dt[m
+[1;32mentry-dynamic.[m  [1;32mlat_pipe[m        [1;32mmhz[m             [1;32mtst.sh[m
+[1;32mentry-static.e[m  [1;32mlat_pmake[m       [1;32mmsleep[m          [1;32munixbench.logo[m
+[1;32mexecl[m           [1;32mlat_proc[m        [1;32mmulti.sh[m        [1;32mwhetstone-doub[m
+[1;32mfile_io.lua[m     [1;32mlat_rand[m        [1;32mnetperf[m
+[1;32mfloat[m           [1;32mlat_rpc[m         [1;32mnetserver[m
+testcase busybox ls success
+testcase busybox sleep 1 success
+#### file opration test
+testcase busybox echo "#### file opration test" success
+testcase busybox touch test.txt success
+testcase busybox echo "hello world" > test.txt success
+hello world
+testcase busybox cat test.txt success
+l
+testcase busybox cut -c 3 test.txt success
+0000000 062550 066154 020157 067567 066162 005144
+0000014
+testcase busybox od test.txt success
+hello world
+testcase busybox head test.txt success
+hello world
+testcase busybox tail test.txt success
+00000000  68 65 6c 6c 6f 20 77 6f  72 6c 64 0a              |hello world.|
+0000000c
+testcase busybox hexdump -C test.txt success
+6f5902ac237024bdd0c176cb93063dc4  test.txt
+testcase busybox md5sum test.txt success
+testcase busybox echo "ccccccc" >> test.txt success
+testcase busybox echo "bbbbbbb" >> test.txt success
+testcase busybox echo "aaaaaaa" >> test.txt success
+testcase busybox echo "2222222" >> test.txt success
+testcase busybox echo "1111111" >> test.txt success
+testcase busybox echo "bbbbbbb" >> test.txt success
+1111111
+2222222
+aaaaaaa
+bbbbbbb
+ccccccc
+hello world
+testcase busybox sort test.txt | ./busybox uniq success
+  File: test.txt
+  Size: 60        	Blocks: 1          IO Block: 4096   regular file
+Device: 400h/1024d	Inode: 14          Links: 1
+Access: (0777/-rwxrwxrwx)  Uid: (    0/ UNKNOWN)   Gid: (    0/ UNKNOWN)
+Access: 1970-01-01 00:00:00.000000000 +0000
+Modify: 1970-01-01 00:00:00.000000000 +0000
+Change: 1970-01-01 00:00:00.000000000 +0000
+testcase busybox stat test.txt success
+hello world
+ccccccc
+bbbbbbb
+aaaaaaa
+2222222
+1111111
+bbbbbbb
+testcase busybox strings test.txt success
+        7         8        60 test.txt
+testcase busybox wc test.txt success
+testcase busybox [ -f test.txt ] success
+hello world
+ccccccc
+bbbbbbb
+aaaaaaa
+2222222
+1111111
+bbbbbbb
+testcase busybox more test.txt success
+testcase busybox rm test.txt success
+testcase busybox mkdir test_dir success
+testcase busybox mv test_dir test success
+testcase busybox rmdir test success
+echo "hello world" > test.txt
+grep hello busybox_cmd.txt
+testcase busybox grep hello busybox_cmd.txt success
+testcase busybox cp busybox_cmd.txt busybox_cmd.bak success
+testcase busybox rm busybox_cmd.bak success
+testcase busybox find -name "busybox_cmd.txt" success
+#### OS COMP TEST GROUP END busybox-glibc ####
+autorun: done busybox_testco timedout=0 status=0
+autorun: scanning /mnt
+autorun: all test scripts finished

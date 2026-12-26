@@ -1972,7 +1972,7 @@ sys_linux(uint64 num)
     return -1;
   case L_statfs:   // 43
   case L_fstatfs: { // 44：给 df 一个像样的 superblock 信息
-    // riscv64 Linux struct statfs is 120 bytes; writing 128 overflowed the
+    // riscv64/LoongArch Linux struct statfs is 120 bytes; writing 128 overflowed the
     // caller's stack frame (glibc stack protector caught it as "df" failing).
     uchar st[120];
     memset(st, 0, sizeof(st));
@@ -1983,6 +1983,8 @@ sys_linux(uint64 num)
     *(uint64 *)(st + 32) = 16000;               // f_bavail
     *(uint64 *)(st + 40) = 2048;                // f_files
     *(uint64 *)(st + 48) = 1024;                // f_ffree
+    *(uint64 *)(st + 64) = 255;                 // f_namelen
+    *(uint64 *)(st + 72) = 4096;                // f_frsize (statvfs expects nonzero)
     if (a1 && copyout(p->pagetable, a1, (char *)st, sizeof(st)) < 0)
       return -1;
     return 0;
@@ -2013,16 +2015,16 @@ sys_linux(uint64 num)
   case L_syslog:    // 103：dmesg 拿不到缓冲，返回 0 条
     return 0;
   case L_sysinfo: { // 179
-    // riscv64 Linux struct sysinfo is 112 bytes; totalram/freeram are at
+    // riscv64/LoongArch Linux struct sysinfo is 112 bytes; totalram/freeram are at
     // 32/40, not 16/24.  The old 128-byte write smashed glibc's stack in
     // uptime/free (musl had no canary, so only the glibc busybox failed).
     uchar si[112];
     memset(si, 0, sizeof(si));
-    *(uint64 *)(si + 0) = (uint64)ticks / 10;  // uptime (10 Hz ticks)
-    *(uint64 *)(si + 32) = 128ULL * 1024 * 1024; // totalram
-    *(uint64 *)(si + 40) = 96ULL * 1024 * 1024;  // freeram
-    *(uint16 *)(si + 80) = 4;                        // procs
-    *(uint64 *)(si + 104) = 1;                       // mem_unit
+    *(uint64 *)(si + 0) = (uint64)ticks / 10;
+    *(uint64 *)(si + 32) = 128ULL * 1024 * 1024;
+    *(uint64 *)(si + 40) = 96ULL * 1024 * 1024;
+    *(uint16 *)(si + 80) = 4; // procs
+    *(uint32 *)(si + 104) = 1; // mem_unit = 1 byte
     if (a0 && copyout(p->pagetable, a0, (char *)si, sizeof(si)) < 0)
       return -1;
     return 0;

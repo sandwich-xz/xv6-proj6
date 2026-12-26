@@ -1,7 +1,7 @@
 # proj6 AI 接手说明 — 剩余问题、证据与复现（2026-12-21，2026-12-26 更新）
 
 > **2026-12-26 更新**：本文其余部分保留 2026-12-21 的接手背景；当前事实以本条与 P16 为准：
-> - busybox musl/glibc 双架构（RV/LA）均 **55/55**；lmbench-musl 双架构裁剪官方盘整组跑完（`group END`、`timedout=0`），见 [P16-lmbench与glibc-busybox.md](P16-lmbench与glibc-busybox.md)。
+> - busybox musl/glibc 双架构（RV/LA）均 **55/55**；lmbench-musl 双架构裁剪官方盘整组跑完（`group END`、`timedout=0`），见 [P16-lmbench组跑通与回归.md](P16-lmbench组跑通与回归.md)。
 > - RISC-V `usertests -q` 回归 `ALL TESTS PASSED`；RISC-V iperf 3/3 回归通过。
 > - 仍未做：完整官方整盘（lmbench 之后的组）重跑、H5 线程/IO 模型、H6 extent 增长、H7 unixbench/iozone/ltp/glibc 全组。
 > - 当前开发路径：WSL 内 `/root/oscomp/proj6`，工具/临时盘 `/root/oscomp/tools`；QEMU 仍一时刻一个、官方盘一律 `snapshot=on`。

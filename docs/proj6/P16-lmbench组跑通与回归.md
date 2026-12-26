@@ -1,6 +1,8 @@
-# P16 lmbench 组跑通与 glibc busybox 55/55
+# P16 lmbench 组跑通与回归（2026-12-26）
 
 > 日期：2026-12-26。范围：H4（busybox）、H7（lmbench）。证据在 `tests/evidence/p16-*`；所有测试均使用 `snapshot=on`，未修改官方 4GB 盘。
+>
+> 位置说明：队友的 P12（lmbench 在 FPU 修复后复测仍停滞）与 P13（初步跟踪）记录的是本修复前的状态；P14/P15 独立修复了 statfs/sysinfo 越界和字段。本文件给出最终 lmbench 跑通与综合回归，关于“lmbench 仍阻塞”的结论以 P16 为准。
 
 ## 1. 结论
 

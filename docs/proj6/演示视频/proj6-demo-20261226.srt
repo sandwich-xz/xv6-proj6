@@ -1,0 +1,67 @@
+1
+00:00:01,500 --> 00:00:31,051
+大家好，我们是国防科技大学吉人自有天相队。我们参加的是 2026 年全国大学生操作系统设计赛功能挑战赛道 proj6，题目是 xv6 网络和动态链接的设计与实现。接下来的时间，我们主要直接看系统实机运行。
+
+2
+00:00:32,251 --> 00:01:14,806
+先看最终结果。双架构的 musl 和 glibc busybox 四个组合全部 55 项通过。RISC-V 的 glibc iperf 偶发挂起已经根治，修复后连续 30 次通过，复测 30 次也全部通过；RISC-V usertests 全部通过。libctest 两组都能在原始超时内结束，但仍有失败，后面会如实列出。完整官方 4GB 盘则卡在 lmbench。
+
+3
+00:01:16,006 --> 00:01:50,119
+整个系统可以分成三层：应用和官方测例、内核中的 proj6 扩展、以及双架构 HAL。网络协议栈不写任何架构相关代码，差异都收敛到 netdev 驱动；动态链接由 exec 的 PT_INTERP、mmap 和用户态 ld.so 完成；上面再是一层 Linux ABI 兼容层。
+
+4
+00:01:51,319 --> 00:02:25,642
+这是 RISC-V 的实机启动。启动后系统自动完成网卡初始化、ARP 和 ping 网关的自检。可以看到 virtio 网卡拿到了地址，ARP 解析到了网关 MAC，ping 返回了正确的往返时间。这条链从 virtio 驱动、netdev 抽象、ARP、IP 到 ICMP 都是我们实现的。
+
+5
+00:02:26,842 --> 00:02:58,755
+第一条命令 udptest，验证 UDP 环回：向 10.0.2.15 的 7777 端口发送 hello-xv6-udp，再收到 13 个字节。环回不是同步递归调用 ip_input，而是先入队，在安全点投递，避免持锁重入导致死锁。
+
+6
+00:02:59,955 --> 00:03:38,620
+第二条 tcptest，验证 TCP 握手、双向发送和挥手：server 收到四字节 ping，client 收到四字节 pong。当前 TCP 采用停等发送和 4 KiB 接收缓冲，优先保证正确性与可验证性。我们修复过重传载荷未拷贝、accept 队列满和 tcb 并发 claim 等问题，代码与测试证据都留在 P5 文档中。
+
+7
+00:03:39,820 --> 00:04:11,043
+第三条 dltest，验证动态链接。内核 exec 识别 PT_INTERP，单独映射解释器并传递 auxv；用户态 ld.so 读取 ELF、按 DT_NEEDED 加载共享库，完成 RELATIVE 和 JUMP_SLOT 重定位。输出里 add、mul、fib 都算对了。
+
+8
+00:04:12,243 --> 00:04:44,219
+第四条 dynhello，是一个真正依赖 libmath.so 的程序。ld.so 把它加载到高地址，回填 GOT，然后跳到 AT_ENTRY。输出显示 loaded libmath.so、add(2,3)=5。LoongArch 上的 dynhello 在修复 ABI 误判之后也能正常运行。
+
+9
+00:04:45,419 --> 00:05:16,338
+接下来是 Linux 程序兼容性演示。我们准备了官方 RISC-V 测试盘的裁剪副本，只保留 glibc 的 iperf 测试脚本。它包含六项测试：基础、并行和反向的 UDP 与 TCP。现在按官方 QEMU 布局启动最新内核和根盘。
+
+10
+00:05:17,538 --> 00:06:09,409
+可以看到六项测试依次返回 success，最后 autorun 报告 timedout 等于零。这个曾经偶发挂起的问题，根因不在网络协议栈，而是进程切换时没有保存和恢复用户浮点寄存器。iperf 用 double 计时，寄存器被别的进程污染后，统计定时器间隔变成零，引发内存耗尽。修复后 RISC-V 连续 30 次全部通过，复测 30 次也全部通过；LoongArch 是 19 次通过，另一次是启动早期卡死。
+
+11
+00:06:10,609 --> 00:07:06,392
+再补充两个官方程序能直接运行的关键细节。fstat 对管道文件使用了旧的 f 的 ip 指针，会触发 ilock panic；statfs 和 sysinfo 的 copyout 长度或字段偏移不对，会破坏 glibc 的 stack canary，或者让 free 显示总内存为零。修复这些后，双架构 musl 和 glibc 的 busybox 都达到 55 项全过。libctest 复跑后，glibc 是 141 个通过、76 个失败，musl 是 180 个通过、37 个失败，两组都正常结束，但仍不是全过。
+
+12
+00:07:07,592 --> 00:07:37,096
+下面是 LoongArch 实机。LoongArch 和 RISC-V 共用同一套网络协议栈和动态链接代码，差别集中在 HAL 和驱动：LoongArch 使用 virtio-pci，RISC-V 使用 virtio-mmio。启动后同样完成网卡初始化、ARP 和 ping 自检。
+
+13
+00:07:38,296 --> 00:07:59,744
+先运行 udptest，得到与 RISC-V 相同的 13 字节 UDP 环回收发；再运行 tcptest，server 收到 ping，client 收到 pong。代码完全相同，只是 HAL 和驱动不同。
+
+14
+00:08:00,944 --> 00:08:26,825
+接着运行 dynhello。ld.so 加载 libmath.so，输出 loaded libmath.so 和 add(2,3)=5，说明 LoongArch 的动态链接也走通了。补齐每个 hart 的 trap 入口之后，LoongArch 连续 40 次启动成功。
+
+15
+00:08:28,025 --> 00:09:37,036
+最后汇总结果，并说明尚未完成的部分。RISC-V 的 usertests 全部通过；双架构 musl 与 glibc 的 busybox 都是 55 项全过；RISC-V glibc iperf 修复后 30 次全过并复测 30 次；LoongArch glibc iperf 是 19 次通过。libctest 在 RISC-V 上 musl 是 217 段、180 通过、37 失败，glibc 是 217 段、141 通过、76 失败，两组都在原始超时内正常结束，但不能叫全过。完整官方盘在双架构都跑完 8 个 musl 组后，停在 lmbench 的 latency measurements，glibc 组还没有跑到，所以不能算完整盘通过。
+
+16
+00:09:38,236 --> 00:10:26,912
+这些失败主要来自线程模型：libcbench 和 cyclictest 需要 clone 的共享地址空间、futex 和 TLS，我们还没有实现，另外还有部分 libc 语义没有对齐。EXT4 的 rename 和 rmdir 已经实现，但 extent 增长还没有做，新建文件大约 4 MiB 的限制仍然存在。lmbench 我们做了系统调用跟踪，确认它卡在计时校准循环；尝试的修复方向都没有解决，所以这部分如实列为未完成。
+
+17
+00:10:28,112 --> 00:11:00,483
+我们的仓库在 GitLab 和 GitHub 上，文档、测试证据和复现命令都在 docs proj6 与 tests evidence 里。团队成员是谢喆、陈泓宇、王雨然，分别负责统筹与动态链接、网络协议栈、驱动与双平台。谢谢大家，欢迎评委老师提问。

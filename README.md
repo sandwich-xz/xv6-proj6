@@ -49,7 +49,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/user/ldstub.c` | 用户态动态链接器（构建为 `/ld.so`） |
 | `src/user/{dltest,dynhello,udptest,tcptest}.c` | 自测程序 |
 
-## 当前状态（2026-12-26）
+## 当前状态（2026-12-26 更新）
 
 | 项 | 状态 |
 | --- | --- |
@@ -58,23 +58,22 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected scause） |
 | LoongArch 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected trapcause） |
 | RISC-V usertests -q | 通过（`ALL TESTS PASSED`） |
-| EXT4 写回 | 基础写/创建/删除/截断已支持；新建文件受 single-indirect 约 4 MiB 限制，尚无 rename/extent 增长 |
+| EXT4 写回 | 基础写/创建/删除/截断、`rename`/`rmdir` 已支持；extent 增长未实现，新建文件仍受 single-indirect 约 4 MiB 限制 |
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
 | RISC-V busybox musl（裁剪盘） | **55/55 success**（2026-12-24：RTC 设备修 hwclock，Linux `renameat/renameat2` + ext4 rename 修 mv/rmdir；2026-12-26 复跑仍 55/55），组正常结束 |
-| RISC-V busybox glibc（裁剪盘） | **55/55 success**（2026-12-26：修 statfs/sysinfo 结构体越界），组正常结束（P16） |
+| glibc busybox（裁剪盘） | **RISC-V 55/55；LoongArch 55/55**（2026-12-26 P14/P15：修复 statfs/sysinfo 结构体 copyout 越界写及字段偏移导致 `*** stack smashing detected ***`），组 timedout=0 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
-| 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：跑完 8 个 musl 组后卡在 lmbench；该阻塞 2026-12-26 已在裁剪盘修复（RV/LA lmbench-musl 整组完成，P16），但完整盘尚未重跑，glibc/unixbench/iozone/ltp 组仍未回归，不能算完整通过（见 P9、P16） |
-| libctest（RISC-V 裁剪盘，原始超时） | musl 217 END / 178 Pass / 39 FAIL；glibc 217 END / 138 Pass / 79 FAIL；两组均 timedout=0 正常结束、无 panic（P10，2026-12-23） |
+| 完整官方测试盘 | 2026-12-22/23 H1 双架构完整盘：均跑完 8 个 musl 组后卡在 lmbench-musl `latency measurements`（P9）；2026-12-26 复测仍停滞（P12/P13），随后 P16 定位并修复，RV/LA 裁剪盘 lmbench-musl 整组跑完；完整盘尚未重跑，glibc/unixbench/iozone/ltp 组仍未回归，不能算完整通过（见 P9、P16） |
+| libctest（RISC-V 裁剪盘，原始超时） | **2026-12-26 P15 后复跑：musl 217 END / 180 Pass / 37 FAIL；glibc 217 END / 141 Pass / 76 FAIL**；均 timedout=0、无 panic，`statvfs` 已通过（P10 旧计数 178/39、138/79） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
-| LoongArch busybox glibc（裁剪盘） | **55/55 success**（2026-12-26），组正常结束（P16） |
 | lmbench-musl（裁剪盘，双架构） | **整组跑完**（2026-12-26）：RISC-V/LoongArch 均 `group END`、`autorun: done ... timedout=0`；此前卡在 `latency measurements` 已修复（P16） |
 
 ## 合规
 
 - 许可证：沿用基线的 BSD-2-Clause（见 `src/LICENSE`）
 - 参考与第三方来源：xv6-riscv rev5、2026 北航扩展版、virtio 规范
-- AI 辅助：开发过程中使用 AI 工具生成部分代码与文档，均须队员复核并在 QEMU 中验证；参与范围见 `docs/proj6/第三方来源与AI使用说明.md`
+- AI 辅助：使用 DeepSeek Harness（0.3.0-rc.5，模型 deepseek-flash）等 AI 编程助手参与代码与文档草稿；工具、版本、用途、参与范围见 `docs/proj6/第三方来源与AI使用说明.md`（按 12-26 新章程，AI/人工比例须由队伍按实际填写）
 
 ## 文档索引
 
@@ -93,13 +92,25 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P9-双架构完整官方盘回归.md` | 2026-12-22/23 H1 双架构完整官方盘回归：8 个 musl 组结果、lmbench 阻塞、超时/提前终止说明与证据 |
 | `docs/proj6/P10-libctest-glibc完成与musl复跑.md` | 2026-12-23 H2：glibc libctest 在原始 2400s 超时下跑完（217 END / 138 Pass / 79 FAIL），musl 复跑（217 END / 178 Pass / 39 FAIL）与失败归类 |
 | `docs/proj6/P11-用户浮点寄存器上下文缺失是iperf挂起根因.md` | 2026-12-24 H3 根因：用户 FPU/LSX 寄存器未保存/恢复 → iperf3 统计定时器 usecs=0 → 服务端高频 malloc 耗尽内存卡死；修复后 RV iperf 30/30、musl libctest 无回归、LA 19/20 |
-| `docs/proj6/P16-lmbench与glibc-busybox.md` | 2026-12-26 H4/H7：glibc busybox 双架构 55/55；lmbench-musl 双架构裁剪盘整组跑完；根因链、限制与证据索引 |
+| `docs/proj6/P12-lmbench-fpu后仍停滞.md` | 2026-12-26 复测：在 P11 FPU 修复后的最新代码上只跑 lmbench-musl，仍在 `latency measurements` 停滞 3m20 无输出（非完整超时）；后续由 P16 解决 |
+| `docs/proj6/P13-lmbench初步跟踪.md` | 2026-12-26 lmbench 临时 syscall trace：循环在 `benchmp_interval`→`init_timing`→`compute_enough` 的 getrusage/clock_gettime 校准；试填 rusage 与 RISC-V 高分辨率时钟均未解决（未提交试修） |
+| `docs/proj6/P14-glibc-busybox-55of55.md` | 2026-12-26 glibc busybox 52/55→55/55（RISC-V），LoongArch 也 55/55：`statfs` 120B、`sysinfo` 112B，原 128B copyout 越界写破坏 stack canary；已修并回归 |
+| `docs/proj6/P15-statfs-sysinfo字段修正与libctest改进.md` | 2026-12-26 P15：补 statfs `f_namelen`/`f_frsize`，修 sysinfo `totalram`/`freeram` 偏移与 `mem_unit`；glibc libctest 141/76、musl 180/37，`statvfs` 通过，busybox `df`/`free`/`uptime` 输出正常 |
+| `docs/proj6/P16-lmbench组跑通与回归.md` | 2026-12-26 P16：lmbench-musl 双架构裁剪盘整组跑完；根因链（select/pipe、getppid、rlimit、信号、/var/tmp 等）、回归与限制；证据 `p16-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
-| `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
-| `docs/proj6/答辩演示.pptx` | 15 页答辩幻灯片 |
-| `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |
-| `docs/proj6/演示视频脚本.md` | 18–20 分钟录制脚本 |
+| `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |
+| `docs/proj6/答辩演示.pptx` | 10 页答辩幻灯片（2026-12-26 重做，含最新实测数据与已知限制） |
+| `docs/proj6/答辩问答准备.md` | 2026-12-26 更新：最新数据、AI 合规、系统演示与线上答辩要点、逐项已知不足 |
+| `docs/proj6/演示视频脚本.md` | **系统演示为主**的 12–14 分钟终稿录制脚本（实机约 8–9 分钟，PPT 仅开场/数据/收尾；2026-12-26 晚更新） |
+| `docs/proj6/演示视频说明.md` | 自录成片 `proj6-demo-20261226.mp4`（11:03.5，1920×1080）的章节时间轴、真实 QEMU 串口捕获＋TTS 旁白制作说明与哈希 |
+| `docs/proj6/演示命令卡.md` | 录制用命令卡：RISC-V/LoongArch 实机演示、可选 iperf 裁剪盘、预期输出与替补方案 |
 | `docs/proj6/交接说明.md` | 环境、构建、运行、代码地图 |
 | `docs/proj6/协作规范.md` | 分支、提交、评审、分工 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 合规声明 |
+
+## 演示视频
+
+- 成片（11:03，1920×1080，系统演示为主）：[proj6-demo-20261226.mp4](docs/proj6/演示视频/proj6-demo-20261226.mp4)
+- 完整字幕：[proj6-demo-20261226.srt](docs/proj6/演示视频/proj6-demo-20261226.srt)
+- 制作方式与时间轴：[演示视频说明.md](docs/proj6/演示视频说明.md)

@@ -1,6 +1,6 @@
 # AI Handover — proj6 open work
 
-**Read first:** [`docs/proj6/P16-lmbench与glibc-busybox.md`](docs/proj6/P16-lmbench与glibc-busybox.md)
+**Read first:** [`docs/proj6/P16-lmbench组跑通与回归.md`](docs/proj6/P16-lmbench组跑通与回归.md)
 and [`docs/proj6/最终状态.md`](docs/proj6/最终状态.md).
 The older [`docs/proj6/AI接手-剩余问题与复现指南.md`](docs/proj6/AI接手-剩余问题与复现指南.md)
 has exact QEMU commands and evidence index; its top block notes 2026-12-26 updates.
