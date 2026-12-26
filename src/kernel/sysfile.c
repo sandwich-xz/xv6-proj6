@@ -190,16 +190,13 @@ isdirempty(struct inode *dp)
   return 1;
 }
 
-uint64
-sys_unlink(void)
+int
+kunlink_path(char *path)
 {
   struct inode *ip, *dp;
   struct dirent de;
-  char name[DIRSIZ], path[MAXPATH];
+  char name[DIRSIZ];
   uint off;
-
-  if(argstr(0, path, MAXPATH) < 0)
-    return -1;
 
   begin_op();
   if((dp = nameiparent(path, name)) == 0){
@@ -259,6 +256,16 @@ bad:
   iunlockput(dp);
   end_op();
   return -1;
+}
+
+uint64
+sys_unlink(void)
+{
+  char path[MAXPATH];
+
+  if(argstr(0, path, MAXPATH) < 0)
+    return -1;
+  return kunlink_path(path);
 }
 
 struct inode*

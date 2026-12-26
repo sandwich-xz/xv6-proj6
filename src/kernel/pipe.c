@@ -127,3 +127,27 @@ piperead(struct pipe *pi, uint64 addr, int n)
   release(&pi->lock);
   return i;
 }
+
+// Non-blocking readiness checks used by Linux select/poll.  Without these the
+// compat layer reported every non-socket fd as readable, so lmbench's child
+// thought an empty control pipe had the parent's start byte and blocked in
+// read() while the parent waited for the child's ready byte: deadlock.
+int
+pipe_readable(struct pipe *pi)
+{
+  int r;
+  acquire(&pi->lock);
+  r = (pi->nread != pi->nwrite) || pi->writeopen == 0;
+  release(&pi->lock);
+  return r;
+}
+
+int
+pipe_writable(struct pipe *pi)
+{
+  int r;
+  acquire(&pi->lock);
+  r = pi->readopen && (pi->nwrite - pi->nread) < PIPESIZE;
+  release(&pi->lock);
+  return r;
+}

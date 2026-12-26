@@ -28,6 +28,7 @@ main(void)
   mknod("/dev/urandom", URANDOM, 0);
   mknod("/dev/random", URANDOM, 0);
   mknod("/dev/null", NULLDEV, 0);
+  mknod("/dev/zero", ZERO, 0);
   // busybox hwclock 打开 /dev/rtc（其次 /dev/rtc0）并 ioctl(RTC_RD_TIME)
   mknod("/dev/rtc", RTC, 0);
   mknod("/dev/rtc0", RTC, 0);
@@ -87,6 +88,11 @@ main(void)
   mkdir("/mnt");
   if(mount("ext4", "/mnt", 4) == 0){
     printf("init: mounted ext4 at /mnt\n");
+    // Linux 测例的 /var/tmp 由内核重定向到这里（ext4 空间大）。
+    // 选 /mnt/musl 而不是 ext4 根目录：LA 官方盘根目录带 extent 且已满，
+    // e4_dir_add 无法给它加目录项；/mnt/musl 已被 busybox 测试证明可写。
+    mkdir("/mnt/musl/var");
+    mkdir("/mnt/musl/var/tmp");
     int apid = fork();
     if(apid == 0){
       char *aargv[] = { "autorun", 0 };

@@ -161,7 +161,9 @@ struct proc {
   uint64 sigalrm_restorer;
   uint64 sigint_handler;
   uint64 sigint_restorer;
-  uint64 sig_pending;           // bit 0: SIGALRM
+  uint64 sigusr1_handler;
+  uint64 sigusr1_restorer;
+  uint64 sig_pending;           // bit 0: SIGALRM, bit 1: SIGUSR1
   uint64 alarm_expiry;          // absolute tick; 0 = disabled
   uint64 alarm_interval;        // ticks; 0 = one-shot
   struct trapframe sig_saved;
