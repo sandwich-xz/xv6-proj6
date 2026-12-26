@@ -106,3 +106,9 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/交接说明.md` | 环境、构建、运行、代码地图 |
 | `docs/proj6/协作规范.md` | 分支、提交、评审、分工 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 合规声明 |
+
+## 演示视频
+
+- 成片（11:03，1920×1080，系统演示为主）：[proj6-demo-20261226.mp4](docs/proj6/演示视频/proj6-demo-20261226.mp4)
+- 完整字幕：[proj6-demo-20261226.srt](docs/proj6/演示视频/proj6-demo-20261226.srt)
+- 制作方式与时间轴：[演示视频说明.md](docs/proj6/演示视频说明.md)
