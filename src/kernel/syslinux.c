@@ -1867,7 +1867,8 @@ sys_linux(uint64 num)
     return -1;
   case L_statfs:   // 43
   case L_fstatfs: { // 44：给 df 一个像样的 superblock 信息
-    uchar st[128];
+    uchar st[120]; // Linux riscv64: sizeof(struct statfs) = 120; writing 128 smashed the caller stack
+
     memset(st, 0, sizeof(st));
     *(uint64 *)(st + 8) = 4096;                 // f_bsize
     *(uint64 *)(st + 16) = 32768;               // f_blocks
@@ -1889,7 +1890,7 @@ sys_linux(uint64 num)
   case L_syslog:    // 103：dmesg 拿不到缓冲，返回 0 条
     return 0;
   case L_sysinfo: { // 179
-    uchar si[128];
+    uchar si[112]; // Linux riscv64: sizeof(struct sysinfo) = 112; writing 128 smashed the caller stack
     memset(si, 0, sizeof(si));
     *(uint64 *)(si + 0) = (uint64)ticks / 10;  // uptime (10 Hz ticks)
     *(uint64 *)(si + 16) = 128ULL * 1024 * 1024; // totalram

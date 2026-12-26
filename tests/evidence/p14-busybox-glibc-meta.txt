@@ -1,0 +1,13 @@
+P14 RISC-V glibc busybox stack-smash fix (2026-12-26)
+Base: 20549b7 + statfs/sysinfo copyout size fix.
+
+Before fix: tests/evidence/p14-busybox-glibc-before-fix.log
+  glibc busybox group: 52 success / 3 fail (df, uptime, free); each printed its
+  output then "*** stack smashing detected ***: terminated" and "Unknown signal 127".
+  Root cause: syslinux.c copied 128 bytes for struct statfs (actual 120 on riscv64)
+  and struct sysinfo (actual 112), overflowing the caller's stack canary.
+
+After fix (uchar st[120], uchar si[112]): tests/evidence/p14-busybox-glibc-after.log
+  busybox-glibc: 55/55 success, 0 fail, group ended timedout=0.
+  x0: /tmp/g15-busybox-glibc-rv.img (official RV disk trimmed to /glibc/busybox_testcode.sh)
+  x1: top-level disk.img; kernel-rv built by make all (both arch) after the fix.
