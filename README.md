@@ -117,6 +117,6 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 
 ## 图文文档（Word）
 
-- [proj6-设计实现文档.docx](docs/proj6/word/proj6-设计实现文档.docx)（17 页，含 6 幅论文式机理图/数据图）
+- [proj6-设计实现文档.docx](docs/proj6/word/proj6-设计实现文档.docx)（17 页，含 8 幅图：7 幅自绘机理/数据图 + 1 张真实录屏截图）
 - [proj6-测试与验证报告.docx](docs/proj6/word/proj6-测试与验证报告.docx)（6 页，含数据图与验证矩阵）
 - 图片源文件：[docs/proj6/figures](docs/proj6/figures/)（图 1–7，可由仓库内脚本重建）
