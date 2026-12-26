@@ -60,6 +60,7 @@
 - **P12–P13（12-26）**：lmbench 复测与临时 syscall trace（试修未提交）。
 - **P14–P15（12-26）**：glibc busybox 的 `statfs`/`sysinfo` 越界写与字段/偏移修正、busybox 双架构 55/55、libctest 重新验证。
 - 同期由 AI 起草/更新的文档包括 `README.md`、`docs/proj6/P1`–`P15`、`最终状态.md`、`官方测例结果.md`、10 页演示 PPT、视频脚本/命令卡；均由团队复核后提交。
+- 演示视频 `proj6-demo-20261226.mp4`（11:03.5，1920×1080）：终端画面由真实 QEMU 串口捕获回放（RV、官方 glibc iperf、LoongArch）、PPT 页由 `答辩演示.pptx` 渲染，旁白由 Windows 内置 Microsoft Huihui Desktop TTS 合成，AI 助手编写并运行合成流程；详见 `docs/proj6/演示视频说明.md`。
 
 ## 四、本队原创部分（相对基线的改动）
 
