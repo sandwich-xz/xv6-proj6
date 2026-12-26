@@ -72,7 +72,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 
 - 许可证：沿用基线的 BSD-2-Clause（见 `src/LICENSE`）
 - 参考与第三方来源：xv6-riscv rev5、2026 北航扩展版、virtio 规范
-- AI 辅助：开发过程中使用 AI 工具生成部分代码与文档，均须队员复核并在 QEMU 中验证；参与范围见 `docs/proj6/第三方来源与AI使用说明.md`
+- AI 辅助：使用 DeepSeek Harness（0.3.0-rc.5，模型 deepseek-flash）等 AI 编程助手参与代码与文档草稿；工具、版本、用途、参与范围见 `docs/proj6/第三方来源与AI使用说明.md`（按 12-26 新章程，AI/人工比例须由队伍按实际填写）
 
 ## 文档索引
 
@@ -97,10 +97,10 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P15-statfs-sysinfo字段修正与libctest改进.md` | 2026-12-26 P15：补 statfs `f_namelen`/`f_frsize`，修 sysinfo `totalram`/`freeram` 偏移与 `mem_unit`；glibc libctest 141/76、musl 180/37，`statvfs` 通过，busybox `df`/`free`/`uptime` 输出正常 |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
-| `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 参与范围和复核要求 |
+| `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |
 | `docs/proj6/答辩演示.pptx` | 10 页答辩幻灯片（2026-12-26 重做，含最新实测数据与已知限制） |
 | `docs/proj6/答辩问答准备.md` | 16 个可能被追问的问题及证据 |
-| `docs/proj6/演示视频脚本.md` | 14–16 分钟终稿录制脚本（2026-12-26；含分段口播、命令、证据与检查表） |
+| `docs/proj6/演示视频脚本.md` | **系统演示为主**的 12–14 分钟终稿录制脚本（实机约 8–9 分钟，PPT 仅开场/数据/收尾；2026-12-26 晚更新） |
 | `docs/proj6/演示命令卡.md` | 录制用命令卡：RISC-V/LoongArch 实机演示、可选 iperf 裁剪盘、预期输出与替补方案 |
 | `docs/proj6/交接说明.md` | 环境、构建、运行、代码地图 |
 | `docs/proj6/协作规范.md` | 分支、提交、评审、分工 |
