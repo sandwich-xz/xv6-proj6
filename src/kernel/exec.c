@@ -579,6 +579,8 @@ kexec(char *path, char **argv)
   p->sigalrm_restorer = 0;
   p->sigint_handler = 0;
   p->sigint_restorer = 0;
+  p->sigusr1_handler = 0;
+  p->sigusr1_restorer = 0;
   p->sig_pending = 0;
   p->alarm_expiry = 0;
   p->alarm_interval = 0;

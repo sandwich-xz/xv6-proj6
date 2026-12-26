@@ -115,7 +115,9 @@ l_fd_readable(uint64 fd)
     return 0;
   if (f->type == FD_SOCK)
     return sock_readable(f->sock);
-  return 1; // 其它 fd（控制台、管道）一律视为可读
+  if (f->type == FD_PIPE)
+    return pipe_readable(f->pipe);
+  return 1; // 其它 fd（控制台、普通文件）视为可读
 }
 
 int sock_writable(struct sock *s);
@@ -129,6 +131,8 @@ l_fd_writable(uint64 fd)
     return 0;
   if (f->type == FD_SOCK)
     return sock_writable(f->sock);
+  if (f->type == FD_PIPE)
+    return pipe_writable(f->pipe);
   return f->writable;
 }
 
@@ -284,6 +288,30 @@ l_pathjoin(char *dst, const char *cwd, const char *in)
     safestrcpy(dst, "/", MAXPATH);
 }
 
+// Linux 测例把大文件/大量临时文件放在 /var/tmp。xv6 根 fs 只有 4 MB、
+// 200 个 inode，且单文件最大 268 KB，装不下 lmbench 的 1 MB 流文件与
+// lat_fs 的成百上千个文件。测试盘 ext4 挂载在 /mnt 且有大量空间，init
+// 在挂载后建立 /mnt/musl/var/tmp；这里把 Linux 程序看到的 /var/tmp 重定向
+// 到那里（只改 Linux ABI 路径，不改 xv6 原生路径）。
+#define L_VARTMP "/mnt/musl/var/tmp"
+static char *
+l_redirect_path(char *path, char *buf)
+{
+  int i, tl, sl;
+
+  if(strncmp(path, "/var/tmp", 8) != 0 ||
+     (path[8] != '/' && path[8] != 0))
+    return path;
+  tl = strlen(L_VARTMP);
+  sl = strlen(path + 8);
+  if(tl + sl + 1 > MAXPATH)
+    return path;
+  memmove(buf, L_VARTMP, tl);
+  memmove(buf + tl, path + 8, sl + 1);
+  (void)i;
+  return buf;
+}
+
 // 打开文件，语义对齐 Linux：O_CREAT 新建、O_TRUNC 截断、O_APPEND 追加。
 static uint64
 l_openat(char *path, int flags)
@@ -291,8 +319,10 @@ l_openat(char *path, int flags)
   struct file *f;
   struct inode *ip;
   int fd, acc, locked = 0;
+  char rpath[MAXPATH];
 
   acc = flags & 3; // O_RDONLY=0 O_WRONLY=1 O_RDWR=2
+  path = l_redirect_path(path, rpath);
 
   begin_op();
   if ((ip = namei(path)) == 0) {
@@ -753,13 +783,25 @@ sys_linux(uint64 num)
   }
   case L_lseek: {
     struct file *f = lfd(a0);
+    long off;
     if (f == 0)
-      return -1;
-    if ((int)a2 == 0)
-      f->off = (uint)a1;
-    else if ((int)a2 == 1)
-      f->off += (uint)a1;
-    return f->off;
+      return (uint64)-1;
+    if ((int)a2 == 0)          // SEEK_SET
+      off = (long)a1;
+    else if ((int)a2 == 1)     // SEEK_CUR
+      off = (long)f->off + (long)a1;
+    else if ((int)a2 == 2) {   // SEEK_END
+      if (f->type != FD_INODE)
+        return (uint64)-1;
+      ilock(f->ip);
+      off = (long)f->ip->size + (long)a1;
+      iunlock(f->ip);
+    } else
+      return (uint64)-1;
+    if (off < 0)
+      return (uint64)-1;
+    f->off = (uint)off;
+    return (uint64)off;
   }
   case L_exit:
   case L_exit_group:
@@ -787,8 +829,38 @@ sys_linux(uint64 num)
     if((a3 & 0x20) == 0)
       return l_mmap_file(a0, a1, (int)a4, a5);
     return l_mmap_anon((a3 & 0x10) ? a0 : 0, a1);
-  case L_munmap:
+  case L_munmap: {
+    // lmbench's lat_pagefault/lat_mmap map a 1 MB file repeatedly and munmap
+    // between iterations.  munmap used to be a no-op, so every iteration
+    // grew p->sz by 1 MB until the process ran out of memory.  Our mmap is a
+    // linear allocator at the top of p->sz, so top-range munmap can shrink.
+    uint64 addr = a0, len = a1, start, end;
+    if(len == 0)
+      return 0;
+    if(addr % PGSIZE)
+      return -1;
+    start = addr;
+    end = PGROUNDUP(addr + len);
+    if(start >= p->sz)
+      return 0;
+    if(end > p->sz)
+      end = p->sz;
+    if(end >= p->sz){
+      if(growproc((int)(start - p->sz)) < 0)
+        return -1;
+      return 0;
+    }
+    uvmunmap(p->pagetable, start, (end - start) / PGSIZE, 1);
+#ifdef ARCH_LOONGARCH
+    tlbinit();
+#else
+    sfence_vma();
+#endif
+    return 0;
+  }
   case L_mprotect:
+    return 0;
+  case 227: // msync: lat_pagefault calls msync(MS_INVALIDATE) after mmap
     return 0;
   case L_set_tid_address:
   case L_set_robust_list:
@@ -837,6 +909,12 @@ sys_linux(uint64 num)
       if (a1) {
         p->sigint_handler = sa[0];
         p->sigint_restorer = sa[2];
+      }
+    } else if (signum == 10) {
+      old[0] = p->sigusr1_handler;
+      if (a1) {
+        p->sigusr1_handler = sa[0];
+        p->sigusr1_restorer = sa[2];
       }
     }
     if (a2 && copyout(p->pagetable, a2, (char *)old, 3 * sizeof(uint64)) < 0)
@@ -921,7 +999,11 @@ sys_linux(uint64 num)
   case L_getpid:
     return p->pid;
   case L_getppid:
-    return 1;
+    // Returning a hardcoded 1 made every Linux child look orphaned.
+    // lmbench's benchmp_interval treats getppid()==1 as "parent died" and
+    // abandons the run (cleanup + exit), leaving the parent waiting on the
+    // results pipe forever.
+    return p->parent ? p->parent->pid : 1;
   case L_dup: {
     struct file *f = lfd(a0);
     int fd;
@@ -1021,8 +1103,19 @@ sys_linux(uint64 num)
       return -1;
     return 0;
   }
-  case L_readlinkat:
-    return -1; // 没有符号链接：让调用方走 fallback
+  case L_readlinkat: { // 78: readlinkat(dirfd, path, buf, size)
+    // lmbench's tempnam() probes a generated name with readlinkat(); it
+    // expects -ENOENT for a free name.  Returning -1/EPERM made every
+    // candidate look "not free" and lat_fs failed on the LA binary.
+    char path[MAXPATH], rpath[MAXPATH];
+    struct inode *ip;
+    if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    if ((ip = namei(l_redirect_path(path, rpath))) == 0)
+      return (uint64)-2; // -ENOENT
+    iput(ip);
+    return (uint64)-22; // -EINVAL: exists but is not a symlink
+  }
   case L_newfstatat:
   case L_fstat: {
     // Linux struct stat（riscv64）：st_mode 在 16，st_size 在 48
@@ -1057,8 +1150,10 @@ sys_linux(uint64 num)
         if (f->type == FD_INODE || f->type == FD_DEVICE)
           ip = f->ip;
       } else {
+        char rpath[MAXPATH];
+        char *rp = l_redirect_path(path, rpath);
         begin_op();
-        if ((ip = namei(path)) == 0) {
+        if ((ip = namei(rp)) == 0) {
           end_op();
           return -2; // -ENOENT: callers such as cp need to try O_CREAT
         }
@@ -1120,11 +1215,11 @@ sys_linux(uint64 num)
     int r = kwait4((int)a0, a1, (int)a2);
     return r < 0 ? (uint64)-10 : (uint64)r;
   }
-  case 129: // kill(pid, sig); our kernel has a single killed flag
+  case 129: // kill(pid, sig)
   case 130: // tkill(tid, sig)
-    return kkill((int)a0) < 0 ? (uint64)-3 : 0;
+    return ksignal((int)a0, (int)a1) < 0 ? (uint64)-3 : 0;
   case 131: // tgkill(tgid, tid, sig)
-    return kkill((int)a1) < 0 ? (uint64)-3 : 0;
+    return ksignal((int)a1, (int)a2) < 0 ? (uint64)-3 : 0;
   case 124: // sched_yield
     yield();
     return 0;
@@ -1202,7 +1297,7 @@ sys_linux(uint64 num)
     }
   }
   case 291: { // statx
-    char path[MAXPATH];
+    char path[MAXPATH], rpath[MAXPATH];
     char stx[256];
     struct file *f = 0;
     struct inode *ip = 0;
@@ -1224,7 +1319,7 @@ sys_linux(uint64 num)
       ip = f->ip;
     } else {
       begin_op();
-      if((ip = namei(path)) == 0){
+      if((ip = namei(l_redirect_path(path, rpath))) == 0){
         end_op();
         return -2;
       }
@@ -1288,10 +1383,20 @@ sys_linux(uint64 num)
     return p->pid;
   case 157: // setsid：单进程场景直接认
     return p->pid;
-  case 163: // getrlimit
-  case 164: // setrlimit
-  case 165: { // getrusage
-    char z[64];
+  case 163: { // getrlimit(resource, rlim): struct rlimit is 16 bytes
+    // Writing 64 zero bytes here smashed the stack of lmbench's morefds()
+    // (struct rlimit r on the stack), which then hung/corrupted lat_select.
+    uint64 rl[2];
+    rl[0] = NOFILE;
+    rl[1] = NOFILE;
+    if (a1 && copyout(p->pagetable, a1, (char *)rl, sizeof(rl)) < 0)
+      return -1;
+    return 0;
+  }
+  case 164: // setrlimit(resource, rlim): limits are enforced by NOFILE
+    return 0;
+  case 165: { // getrusage(who, usage)
+    char z[128];
     memset(z, 0, sizeof(z));
     if (a1 && copyout(p->pagetable, a1, z, sizeof(z)) < 0)
       return -1;
@@ -1867,9 +1972,11 @@ sys_linux(uint64 num)
     return -1;
   case L_statfs:   // 43
   case L_fstatfs: { // 44：给 df 一个像样的 superblock 信息
-    uchar st[120]; // Linux riscv64: sizeof(struct statfs) = 120; writing 128 smashed the caller stack
-
+    // riscv64/LoongArch Linux struct statfs is 120 bytes; writing 128 overflowed the
+    // caller's stack frame (glibc stack protector caught it as "df" failing).
+    uchar st[120];
     memset(st, 0, sizeof(st));
+    *(uint64 *)(st + 0) = 0xEF53;               // f_type = EXT4_SUPER_MAGIC
     *(uint64 *)(st + 8) = 4096;                 // f_bsize
     *(uint64 *)(st + 16) = 32768;               // f_blocks
     *(uint64 *)(st + 24) = 16000;               // f_bfree
@@ -1883,33 +1990,63 @@ sys_linux(uint64 num)
     return 0;
   }
   case L_faccessat: { // 48
-    char path[MAXPATH];
+    char path[MAXPATH], rpath[MAXPATH];
+    struct inode *ip;
     if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
       return -1;
-    return namei(path) ? 0 : -2;
+    if ((ip = namei(l_redirect_path(path, rpath))) == 0)
+      return (uint64)-2;
+    iput(ip);
+    return 0;
   }
-  case L_utimensat: // 88：时间戳直接认
+  case L_utimensat: { // 88：不保存时间戳，但不存在的路径必须报 ENOENT
+    // busybox touch first calls utimensat(path).  Returning 0 for a missing
+    // path made touch claim success without creating the file, so lmbench's
+    // later stat/fstat/open of /var/tmp/lmbench all failed.
+    char path[MAXPATH], rpath[MAXPATH];
+    struct inode *ip;
+    if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    if ((ip = namei(l_redirect_path(path, rpath))) == 0)
+      return (uint64)-2; // -ENOENT
+    iput(ip);
+    return 0;
+  }
   case L_syslog:    // 103：dmesg 拿不到缓冲，返回 0 条
     return 0;
   case L_sysinfo: { // 179
-    uchar si[112]; // Linux riscv64: sizeof(struct sysinfo) = 112; writing 128 smashed the caller stack
+    // riscv64/LoongArch Linux struct sysinfo is 112 bytes; totalram/freeram are at
+    // 32/40, not 16/24.  The old 128-byte write smashed glibc's stack in
+    // uptime/free (musl had no canary, so only the glibc busybox failed).
+    uchar si[112];
     memset(si, 0, sizeof(si));
-    *(uint64 *)(si + 0) = (uint64)ticks / 10;  // uptime (10 Hz ticks)
-    *(uint64 *)(si + 32) = 128ULL * 1024 * 1024; // totalram (after loads[3] at 8..31)
-    *(uint64 *)(si + 40) = 96ULL * 1024 * 1024;  // freeram
-    *(uint16 *)(si + 80) = 1;                    // procs
-    *(uint32 *)(si + 104) = 1;                   // mem_unit = 1 byte
+    *(uint64 *)(si + 0) = (uint64)ticks / 10;
+    *(uint64 *)(si + 32) = 128ULL * 1024 * 1024;
+    *(uint64 *)(si + 40) = 96ULL * 1024 * 1024;
+    *(uint16 *)(si + 80) = 4; // procs
+    *(uint32 *)(si + 104) = 1; // mem_unit = 1 byte
     if (a0 && copyout(p->pagetable, a0, (char *)si, sizeof(si)) < 0)
       return -1;
     return 0;
   }
   case L_mkdirat: {
-    char path[MAXPATH];
+    char path[MAXPATH], rpath[MAXPATH];
     struct inode *ip;
+    char *rp;
     if (copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
       return -1;
+    rp = l_redirect_path(path, rpath);
     begin_op();
-    if ((ip = create(path, T_DIR, 0, 0)) == 0) {
+    // Linux mkdir on an existing name fails with EEXIST.  Busybox's
+    // mkdir -p creates the path component-by-component starting with "/",
+    // and treats only EEXIST/EISDIR as "already there"; returning EPERM
+    // made every absolute "mkdir -p" fail (lmbench's /var/tmp).
+    if ((ip = namei(rp)) != 0) {
+      iput(ip);
+      end_op();
+      return (uint64)-17; // -EEXIST
+    }
+    if ((ip = create(rp, T_DIR, 0, 0)) == 0) {
       end_op();
       return -1;
     }
@@ -1920,22 +2057,24 @@ sys_linux(uint64 num)
   case 46: // ftruncate：iperf3 用它给 /tmp 下的临时文件定大小，返回成功即可，
            // 后续 write 会按需把文件写长。
     return 0;
+  case 82: // fsync：lmbench lmdd fsync=1；本文件系统写回是同步的
+  case 83: // fdatasync
+    return 0;
   case L_renameat:
   case L_renameat2: {
-    char oldp[MAXPATH], newp[MAXPATH];
+    char oldp[MAXPATH], newp[MAXPATH], rold[MAXPATH], rnew[MAXPATH];
     if(copyinstr(p->pagetable, oldp, a1, MAXPATH) < 0)
       return -1;
     if(copyinstr(p->pagetable, newp, a3, MAXPATH) < 0)
       return -1;
-    return vfs_rename_paths(oldp, newp);
+    return vfs_rename_paths(l_redirect_path(oldp, rold),
+                            l_redirect_path(newp, rnew));
   }
   case L_unlinkat: {
-    uint64 oa0 = p->trapframe->a0;
-    uint64 r;
-    p->trapframe->a0 = a1; // 借用 xv6 的 unlink 实现
-    r = sys_unlink();
-    p->trapframe->a0 = oa0;
-    return r;
+    char path[MAXPATH], rpath[MAXPATH];
+    if(copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    return kunlink_path(l_redirect_path(path, rpath));
   }
   case L_fchdir:
     return 0;
@@ -2010,8 +2149,15 @@ sys_linux(uint64 num)
       return -1;
     return n;
   }
-  case L_prlimit64:
+  case L_prlimit64: {
+    // prlimit64(pid, resource, new_limit, old_limit): old_limit is a3.
+    uint64 rl[2];
+    rl[0] = NOFILE;
+    rl[1] = NOFILE;
+    if (a3 && copyout(p->pagetable, a3, (char *)rl, sizeof(rl)) < 0)
+      return -1;
     return 0;
+  }
   case L_umask:
     return 0;
   case L_getrandom: {

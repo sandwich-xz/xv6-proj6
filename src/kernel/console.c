@@ -20,6 +20,8 @@ int urandomread(int, uint64, int);
 int urandomwrite(int, uint64, int);
 int nullread(int, uint64, int);
 int nullwrite(int, uint64, int);
+int zeroread(int, uint64, int);
+int zerowrite(int, uint64, int);
 #include "fs.h"
 #include "file.h"
 #include "memlayout.h"
@@ -202,6 +204,8 @@ consoleinit(void)
   devsw[URANDOM].write = urandomwrite;
   devsw[NULLDEV].read = nullread;
   devsw[NULLDEV].write = nullwrite;
+  devsw[ZERO].read = zeroread;
+  devsw[ZERO].write = zerowrite;
 }
 
 // /dev/urandom 与 /dev/null：Linux 程序（iperf3 等）启动时要读随机数、写空设备。
@@ -240,6 +244,31 @@ nullread(int user_dst, uint64 dst, int n)
 
 int
 nullwrite(int user_src, uint64 src, int n)
+{
+  return n;
+}
+
+// /dev/zero: reads return zeros, writes are discarded.
+int
+zeroread(int user_dst, uint64 dst, int n)
+{
+  uchar buf[64];
+  int tot = 0, m;
+
+  memset(buf, 0, sizeof(buf));
+  while(tot < n){
+    m = n - tot;
+    if(m > (int)sizeof(buf))
+      m = sizeof(buf);
+    if(copyout(myproc()->pagetable, dst + tot, (char *)buf, m) < 0)
+      break;
+    tot += m;
+  }
+  return tot;
+}
+
+int
+zerowrite(int user_src, uint64 src, int n)
 {
   return n;
 }

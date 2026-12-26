@@ -1,0 +1,41 @@
+=== RV glibc busybox 13:45:19 ===
+rc=0
+     55 success
+--- failures ---
+--- end ---
+autorun: running busybox_testco
+#### OS COMP TEST GROUP START busybox-glibc ####
+#### OS COMP TEST GROUP END busybox-glibc ####
+autorun: done busybox_testco timedout=0 status=0
+=== LA glibc busybox 13:47:25 ===
+=== finished ok=1 ===
+     55 success
+--- failures ---
+--- end ---
+autorun: running busybox_testco
+#### OS COMP TEST GROUP START busybox-glibc ####
+#### OS COMP TEST GROUP END busybox-glibc ####
+autorun: done busybox_testco timedout=0 status=0
+=== RV musl busybox 13:49:16 ===
+rc=0
+     55 success
+--- failures ---
+autorun: done busybox_testco timedout=0 status=0
+=== LA musl busybox 13:51:01 ===
+LA musl scripts:
+busybox_testcode.sh
+rc=0
+     55 success
+hart 2 starting
+autorun: done busybox_testco timedout=0 status=0
+=== RV usertests 13:52:14 ===
+rc=124
+init: starting sh
+ALL TESTS PASSED
+=== RV iperf 3 trials 13:55:34 ===
+trial run start 2026-12-26 13:55:34 N=3
+trial=01 pass=1 rc=0 elapsed=33s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=02 pass=1 rc=0 elapsed=33s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+trial=03 pass=1 rc=0 elapsed=33s succ=6 fail=0 last=[====== iperf REVERSE_TCP end: success ======] done=[autorun: done iperf_testcode timedout=0 status=0]
+TRIALS_DONE total=3 pass=3 fail=0 end=2026-12-26 13:57:13
+=== ALL REGRESSIONS DONE 13:57:13 ===

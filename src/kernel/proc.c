@@ -191,6 +191,8 @@ freeproc(struct proc *p)
   p->sigalrm_restorer = 0;
   p->sigint_handler = 0;
   p->sigint_restorer = 0;
+  p->sigusr1_handler = 0;
+  p->sigusr1_restorer = 0;
   p->sig_pending = 0;
   p->alarm_expiry = 0;
   p->alarm_interval = 0;
@@ -334,6 +336,8 @@ kfork_stack(uint64 stack)
   np->sigalrm_restorer = p->sigalrm_restorer;
   np->sigint_handler = p->sigint_handler;
   np->sigint_restorer = p->sigint_restorer;
+  np->sigusr1_handler = p->sigusr1_handler;
+  np->sigusr1_restorer = p->sigusr1_restorer;
   np->sig_pending = 0;
   np->alarm_expiry = 0;
   np->alarm_interval = 0;
@@ -759,6 +763,39 @@ kkill(int pid)
   return -1;
 }
 
+// Linux kill(pid, sig): sig 0 is an existence probe.  SIGUSR1 is queued for
+// delivery through the handler trampoline; other signals retain the old
+// "kill the process" behaviour.  This is what lmbench's lat_sig needs.
+int
+ksignal(int pid, int sig)
+{
+  struct proc *p;
+
+  for(p = proc; p < &proc[NPROC]; p++){
+    acquire(&p->lock);
+    if(p->pid == pid){
+      if(sig == 0){
+        release(&p->lock);
+        return 0;
+      }
+      if(sig == 10){
+        p->sig_pending |= 2;
+        if(p->state == SLEEPING)
+          p->state = RUNNABLE;
+        release(&p->lock);
+        return 0;
+      }
+      p->killed = 1;
+      if(p->state == SLEEPING)
+        p->state = RUNNABLE;
+      release(&p->lock);
+      return 0;
+    }
+    release(&p->lock);
+  }
+  return -1;
+}
+
 void
 setkilled(struct proc *p)
 {
@@ -846,15 +883,22 @@ sigdeliver(struct proc *p)
 {
   uint64 handler;
 
+  int signo;
+
   if (p->sig_pending == 0 || p->sig_active)
     return;
-  if ((p->sig_pending & 1) == 0)
-    return;
-  handler = p->sigalrm_handler;
-  if (handler <= 1) {
+  if (p->sig_pending & 1) {
+    signo = 14;
+    handler = p->sigalrm_handler;
     p->sig_pending &= ~1ULL;
+  } else if (p->sig_pending & 2) {
+    signo = 10;
+    handler = p->sigusr1_handler;
+    p->sig_pending &= ~2ULL;
+  } else
     return;
-  }
+  if (handler <= 1)
+    return;
   if (walkaddr(p->pagetable, SIGTRAMP_VA) == 0) {
     uchar *pg;
     if (sigtramp_page == 0) {
@@ -887,14 +931,13 @@ sigdeliver(struct proc *p)
   p->sig_saved = *(p->trapframe);
   p->sig_saved_valid = 1;
   p->sig_active = 1;
-  p->sig_pending &= ~1ULL;
 #ifdef ARCH_LOONGARCH
   p->trapframe->era = handler;
 #else
   p->trapframe->epc = handler;
 #endif
   p->trapframe->ra = SIGTRAMP_VA;
-  p->trapframe->a0 = 14; // SIGALRM
+  p->trapframe->a0 = signo;
 }
 
 // Called from the 10 Hz clock interrupt.  An expired alarm raises SIGALRM and

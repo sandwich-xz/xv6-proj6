@@ -1,4 +1,10 @@
-# proj6 AI 接手说明 — 剩余问题、证据与复现（2026-12-21）
+# proj6 AI 接手说明 — 剩余问题、证据与复现（2026-12-21，2026-12-26 更新）
+
+> **2026-12-26 更新**：本文其余部分保留 2026-12-21 的接手背景；当前事实以本条与 P16 为准：
+> - busybox musl/glibc 双架构（RV/LA）均 **55/55**；lmbench-musl 双架构裁剪官方盘整组跑完（`group END`、`timedout=0`），见 [P16-lmbench组跑通与回归.md](P16-lmbench组跑通与回归.md)。
+> - RISC-V `usertests -q` 回归 `ALL TESTS PASSED`；RISC-V iperf 3/3 回归通过。
+> - 仍未做：完整官方整盘（lmbench 之后的组）重跑、H5 线程/IO 模型、H6 extent 增长、H7 unixbench/iozone/ltp/glibc 全组。
+> - 当前开发路径：WSL 内 `/root/oscomp/proj6`，工具/临时盘 `/root/oscomp/tools`；QEMU 仍一时刻一个、官方盘一律 `snapshot=on`。
 
 **先读这份文档。** 它面向接手工作的同学/AI，说明当前仓库状态、尚未解决的问题、
 证据在哪、以及如何在本机复现。历史细节可继续读 `README.md` 与
@@ -26,13 +32,13 @@
 | --- | --- | --- |
 | `make all`（RV+LA） | 通过 | `p8-artifacts.sha256` |
 | RISC-V `usertests -q` | **ALL TESTS PASSED** | `p8-usertests-riscv.log` |
-| RISC-V musl busybox | **52/55**；剩余 `hwclock` `mv` `rmdir` | P8 文档、`p8-busybox-after-proc.log` |
+| RISC-V musl busybox | **55/55**（2026-12-26，P16；glibc 同） | P16、`p16-rv-musl-busybox.log` |
 | RISC-V glibc iperf | **已根治（P11）**：根因是用户 FPU 寄存器未保存/恢复；修复后 30/30 + 复测 30/30 | P11 文档、`p11-rv-glibc-iperf-fp-summary.txt` |
 | LoongArch glibc iperf | 最终产物 6/6 success（38s） | `p7-la-glibc-iperf.log` |
 | libctest-musl | 217 test END / 39 FAIL；组结束 timedout=0 | P6 文档、`p6-rv-libctest-sigwait.log.gz` |
 | libctest-glibc | 已修掉 fscanf `panic ilock`；300s 短超时下 189 END/67 FAIL 未完成；更长试验 stopped at 109 END/39 FAIL | P7 文档、`p9-libctest-long-partial.log` |
 | libcbench / cyclictest | 仍缺 pthread 线程模型等；未通过 | P3/P4 文档、失败日志 |
-| unixbench / lmbench / iozone / ltp | 未全通过（panic/卡死/缺 syscall/超时） | P3/P4 文档及日志 |
+| unixbench / lmbench / iozone / ltp | lmbench-musl 裁剪盘已整组跑完（P16）；unixbench/iozone/ltp 仍未全通过 | P16、P3/P4 文档及日志 |
 | 双架构完整 4GB 盘正式长超时回归 | **尚未做**（P3/P4 只是诊断普查，短超时 + watchdog kill 会污染后续组） | P3/P4 文档 |
 | EXT4 rename/rmdir、extent 增长 | **尚未实现**（仓库里没有 rename syscall） | `src/kernel/ext4.c`、P2/P3 |
 
@@ -159,8 +165,8 @@ done
 
 ### H4 busybox 剩余项与 glibc busybox
 
-- musl busybox **52/55**（P8）；剩余 `hwclock`（RTC 未实现）、`mv test_dir test`、
-  `rmdir test`（需要 ext4 rename/rmdir）。
+- 2026-12-26 更新：musl 与 glibc busybox 双架构均为 **55/55**（RTC、rename/rmdir、statfs/sysinfo 修复后），见 P16。
+- （历史 2026-12-21 状态）musl busybox 52/55；剩余 hwclock/mv/rmdir。
 - 复现：`/tmp/sdcard-busybox.img`（目前只有 musl 的 busybox/lua/basic 脚本）当 x0 +
   顶层 `disk.img` 当 x1；约 141s 跑完。成功/失败看 `testcase busybox ... success/fail`。
 - P8 的 `/proc/mounts`、`/proc/meminfo`、`/proc/swaps`、`/proc/uptime` 是**静态文件**；
@@ -190,8 +196,8 @@ done
 
 ### H7 其它官方组
 
-- `lmbench`：停在第一条 `latency measurements`（卡死/超时），需要查缺失 syscall/定时器/
-  轮询等待；`unixbench`：曾 `panic: ilock`（P7 可能相关但未复跑）；
+- `lmbench`：2026-12-26 已修复并整组跑完（裁剪盘，P16）；完整盘后续组待重跑；
+  `unixbench`：曾 `panic: ilock`（P7 可能相关但未复跑）；
   `iozone`：缺 SysV shm（`shmget` 194 等）大量失败；`ltp`：超时与大量 FAIL；
   `busybox-glibc` 未知；`libcbench`/`cyclictest` 见 H5。
 - 详细 P3/P4 表格和原始日志均在仓库证据中。
