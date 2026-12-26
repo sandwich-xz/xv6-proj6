@@ -49,7 +49,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/user/ldstub.c` | 用户态动态链接器（构建为 `/ld.so`） |
 | `src/user/{dltest,dynhello,udptest,tcptest}.c` | 自测程序 |
 
-## 当前状态（2026-12-23）
+## 当前状态（2026-12-26 更新）
 
 | 项 | 状态 |
 | --- | --- |
@@ -58,7 +58,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected scause） |
 | LoongArch 官方盘 basic+lua（裁剪盘） | 通过（0 Assert Fatal、18 lua success、0 unexpected trapcause） |
 | RISC-V usertests -q | 通过（`ALL TESTS PASSED`） |
-| EXT4 写回 | 基础写/创建/删除/截断已支持；新建文件受 single-indirect 约 4 MiB 限制，尚无 rename/extent 增长 |
+| EXT4 写回 | 基础写/创建/删除/截断、`rename`/`rmdir` 已支持；extent 增长未实现，新建文件仍受 single-indirect 约 4 MiB 限制 |
 | autorun 自动发现 | 通过（按目录扫描 + 脚本内 group 标记；已知组按稳定顺序运行） |
 | RISC-V busybox（裁剪盘） | **55/55 success**（2026-12-24：RTC 设备修 hwclock，Linux `renameat/renameat2` + ext4 rename 修 mv/rmdir），组正常结束 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
