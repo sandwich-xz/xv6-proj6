@@ -45,6 +45,8 @@ main(void)
   link("/binsleep", "/bin/sleep");
   link("/bincp", "/bin/cp");
   link("/binbasename", "/bin/basename");
+  link("/bintrue", "/bin/true");
+  link("/binfalse", "/bin/false");
   link("/ls", "/bin/ls"); // busybox `which ls` probes PATH
   // glibc getaddrinfo 对纯数字地址也要查 NSS：/etc/nsswitch.conf 走 files，
   // 再读 /etc/hosts。没有这两个文件时 getaddrinfo("127.0.0.1") 会返回

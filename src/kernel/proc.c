@@ -193,6 +193,8 @@ freeproc(struct proc *p)
   p->sigint_restorer = 0;
   p->sigusr1_handler = 0;
   p->sigusr1_restorer = 0;
+  p->sigchld_handler = 0;
+  p->sigchld_restorer = 0;
   p->sig_pending = 0;
   p->alarm_expiry = 0;
   p->alarm_interval = 0;
@@ -338,6 +340,8 @@ kfork_stack(uint64 stack)
   np->sigint_restorer = p->sigint_restorer;
   np->sigusr1_handler = p->sigusr1_handler;
   np->sigusr1_restorer = p->sigusr1_restorer;
+  np->sigchld_handler = p->sigchld_handler;
+  np->sigchld_restorer = p->sigchld_restorer;
   np->sig_pending = 0;
   np->alarm_expiry = 0;
   np->alarm_interval = 0;
@@ -451,6 +455,17 @@ kexit(int status)
 
   // Parent might be sleeping in wait().
   wakeup(p->parent);
+
+  // Linux SIGCHLD: wake a parent blocked in rt_sigsuspend/select so its
+  // wait builtin can reap the exited child.  The compatibility layer only
+  // keeps a pending bit; the handler (if any) is invoked on return to user.
+  if(p->parent){
+    acquire(&p->parent->lock);
+    p->parent->sig_pending |= 4;
+    if(p->parent->state == SLEEPING)
+      p->parent->state = RUNNABLE;
+    release(&p->parent->lock);
+  }
   
   acquire(&p->lock);
 
@@ -785,6 +800,13 @@ ksignal(int pid, int sig)
         release(&p->lock);
         return 0;
       }
+      if(sig == 17){
+        p->sig_pending |= 4;
+        if(p->state == SLEEPING)
+          p->state = RUNNABLE;
+        release(&p->lock);
+        return 0;
+      }
       p->killed = 1;
       if(p->state == SLEEPING)
         p->state = RUNNABLE;
@@ -895,6 +917,10 @@ sigdeliver(struct proc *p)
     signo = 10;
     handler = p->sigusr1_handler;
     p->sig_pending &= ~2ULL;
+  } else if (p->sig_pending & 4) {
+    signo = 17;
+    handler = p->sigchld_handler;
+    p->sig_pending &= ~4ULL;
   } else
     return;
   if (handler <= 1)

@@ -259,6 +259,8 @@ UPROGS=\
 	$U/_binsleep\
 	$U/_bincp\
 	$U/_binbasename\
+	$U/_bintrue\
+	$U/_binfalse\
 
 ifeq ($(ARCH),riscv)
 # linuxhello.c contains raw RISC-V Linux syscall assembly.
