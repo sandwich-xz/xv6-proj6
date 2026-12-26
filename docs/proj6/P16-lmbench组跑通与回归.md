@@ -1,16 +1,16 @@
-# P12 lmbench 组跑通与 glibc busybox 55/55
+# P16 lmbench 组跑通与 glibc busybox 55/55
 
-> 日期：2026-12-26。范围：H4（busybox）、H7（lmbench）。证据在 `tests/evidence/p12-*`；所有测试均使用 `snapshot=on`，未修改官方 4GB 盘。
+> 日期：2026-12-26。范围：H4（busybox）、H7（lmbench）。证据在 `tests/evidence/p16-*`；所有测试均使用 `snapshot=on`，未修改官方 4GB 盘。
 
 ## 1. 结论
 
 | 项目 | RISC-V | LoongArch | 证据 |
 | --- | --- | --- | --- |
-| busybox-glibc（裁剪官方盘） | **55/55 success**，组正常结束 | **55/55 success**，组正常结束 | `p12-rv-glibc-busybox.log` / `p12-la-glibc-busybox.log` |
-| busybox-musl（裁剪官方盘） | **55/55 success** | **55/55 success** | `p12-rv-musl-busybox.log` / `p12-la-musl-busybox.log` |
-| lmbench-musl（裁剪官方盘，官方脚本原样执行） | **组完整结束**，`timedout=0 status=0`，约 1711 s | **组完整结束**，`timedout=0 status=0`，约 41 分钟（12:35:11 开始） | `p12-rv-lmbench-musl.log` / `p12-la-lmbench-musl.log` |
-| usertests -q（RISC-V 根盘） | `ALL TESTS PASSED` | 本轮未跑 | `p12-rv-usertests.log` |
-| iperf RISC-V（裁剪盘 3 轮） | 3/3 pass，每轮 6 success / 0 fail | 本轮未跑 | `p12-rv-iperf-trials.txt` |
+| busybox-glibc（裁剪官方盘） | **55/55 success**，组正常结束 | **55/55 success**，组正常结束 | `p16-rv-glibc-busybox.log` / `p16-la-glibc-busybox.log` |
+| busybox-musl（裁剪官方盘） | **55/55 success** | **55/55 success** | `p16-rv-musl-busybox.log` / `p16-la-musl-busybox.log` |
+| lmbench-musl（裁剪官方盘，官方脚本原样执行） | **组完整结束**，`timedout=0 status=0`，约 1711 s | **组完整结束**，`timedout=0 status=0`，约 41 分钟（12:35:11 开始） | `p16-rv-lmbench-musl.log` / `p16-la-lmbench-musl.log` |
+| usertests -q（RISC-V 根盘） | `ALL TESTS PASSED` | 本轮未跑 | `p16-rv-usertests.log` |
+| iperf RISC-V（裁剪盘 3 轮） | 3/3 pass，每轮 6 success / 0 fail | 本轮未跑 | `p16-rv-iperf-trials.txt` |
 
 说明：lmbench 这份结果来自**只保留 musl lmbench 脚本的裁剪官方盘**，不是完整官方盘的全组结果；完整盘里 lmbench 之后的 glibc、unixbench、iozone、ltp 尚未重跑。另外官方 lmbench 脚本本身只执行命令并打印数值，不检查每项测量的正确性，见第 5 节。
 
@@ -20,7 +20,7 @@
 - 本轮 lmbench 裁剪盘：`trim-rv-lmbench-musl.img` sha256 `193da499…d631`，`trim-la-lmbench-musl.img` sha256 `e146bd80…3739`；均用 `debugfs` 删除其他 `*_testcode.sh`，只保留 `/musl/lmbench_testcode.sh`。
 - RISC-V QEMU：`-m 128M -smp 3 -nographic -no-reboot`，`kernel-rv` + `disk.img`（x1）+ 官方裁剪盘（x0，`snapshot=on`）。
 - LoongArch QEMU：`-m 1G -smp 3 -nographic -no-reboot`，`kernel-la` + `disk-la.img` + 官方裁剪盘，virtio-pci、`disable-legacy=on`、`vectors=0`。
-- 产物与证据哈希见 `tests/evidence/p12-hashes.txt`。
+- 产物与证据哈希见 `tests/evidence/p16-hashes.txt`。
 
 ## 3. glibc busybox：statfs/sysinfo 结构体越界
 

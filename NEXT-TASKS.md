@@ -1,6 +1,6 @@
 # AI Handover — proj6 open work
 
-**Read first:** [`docs/proj6/P12-lmbench与glibc-busybox.md`](docs/proj6/P12-lmbench与glibc-busybox.md)
+**Read first:** [`docs/proj6/P16-lmbench与glibc-busybox.md`](docs/proj6/P16-lmbench与glibc-busybox.md)
 and [`docs/proj6/最终状态.md`](docs/proj6/最终状态.md).
 The older [`docs/proj6/AI接手-剩余问题与复现指南.md`](docs/proj6/AI接手-剩余问题与复现指南.md)
 has exact QEMU commands and evidence index; its top block notes 2026-12-26 updates.
@@ -10,7 +10,7 @@ has exact QEMU commands and evidence index; its top block notes 2026-12-26 updat
 - **Code/tests now:** busybox musl and glibc **55/55 on both RISC-V and LoongArch** (trimmed official disk).
 - **lmbench-musl group completed on both architectures** on a trimmed official disk:
   `OS COMP TEST GROUP END lmbench-musl`, `autorun: done lmbench_testco timedout=0 status=0`.
-  Evidence: `tests/evidence/p12-rv-lmbench-musl.log`, `p12-la-lmbench-musl.log`.
+  Evidence: `tests/evidence/p16-rv-lmbench-musl.log`, `p16-la-lmbench-musl.log`.
   This is **not** a rerun of the full official disk; groups after lmbench were not reached.
 - Regressions: RV `usertests -q` `ALL TESTS PASSED`; RV iperf 3/3; musl/glibc busybox 55/55.
 - **Still open:** full official 4GB disk rerun (RV+LA); H5 pthread/futex/TLS/socketpair/SysV shm;
