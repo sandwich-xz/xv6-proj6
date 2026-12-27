@@ -1,0 +1,7 @@
+start: 2026-12-27 11:27:48 CST
+git: 40356e4ee278ece38c87ac3edc8764139d2ee6c8
+1aa79d03cf41e2a80ae4ed43771101c1e67ec8db41c3c20b77792fe6b1b85b50  /root/oscomp/tools/sdcard-la.img
+7b5f4b65ff0a85de1756a81fe486333ee533151a82fb2393fd3f8db27ff53afa  kernel-la
+4a5d0630230c73576c45cf68d38bf6a95a34feabf25f1fd95c64943168167d02  disk-la.img
+kernel_code: 271c441 (select/ppoll/nanosleep killed checks; launched before commit, git meta stale)
+end: 2026-12-27 13:57:34 CST ok=1

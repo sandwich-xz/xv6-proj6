@@ -12,7 +12,7 @@
   - `netperf-musl` **5/5 success**，确认 select SIGCHLD 修复有效；
   - `netperf-glibc` **0/5**，定位为 SIGKILL 之后 netserver 仍卡在 select（该死循环不检查 `p->killed`），旧进程继续占住 12865 端口；**已修复**为 select/ppoll/nanosleep 检查 `p->killed`（提交 `271c441`）。
 - 修复后裁剪盘 netperf（musl+glibc 两个组）连续 3 轮均 **10/10**（总计 30/30，`p18-rv-netperf-killfix-1/2/3.log`）。
-- **LoongArch 完整官方盘**已于 2026-12-27 11:27:48 启动（使用 killed 修复后的 kernel-la），结果另见 P19/后续记录。
+- **LoongArch 完整官方盘**已完成（2026-12-27 11:27:48–13:57:34，使用 killed 修复后的 kernel-la），结果见 P19。
 
 ## 2. p18 RV 完整盘各组结果
 
@@ -48,7 +48,7 @@
 ## 4. 剩余
 
 - RV 完整盘 p18 是在 killed 修复前构建的；killed 修复靠裁剪盘 netperf 3×10/10 验证，尚未再做一次完整 RV 全盘（时间允许时补）。
-- **LA 完整盘正在进行**（11:27 启动），是当前最大未验证项。
+- **LA 完整盘已完成**，见 P19。
 - LTP 两组仍 300 s 超时；p18 中未实现 syscall：futex 98（54k 次）、fchmodat 53（84）、shmget 194（14）、semtimedop 216（8）、get_robust_list 100（2）。这些属于 H5 线程/IPC 与 LTP 收敛范围，未在本次修改。
 - libcbench/cyclictest 仍受线程模型限制（H5）。
 

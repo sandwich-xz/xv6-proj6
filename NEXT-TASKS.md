@@ -6,7 +6,7 @@ P16/P17 hold the lmbench/glibc-busybox and RV full-disk history; the older
 [`docs/proj6/AI接手-剩余问题与复现指南.md`](docs/proj6/AI接手-剩余问题与复现指南.md)
 has exact QEMU commands and evidence index.
 
-## Snapshot (2026-12-27)
+## Snapshot (2026-12-27, after LA full disk)
 
 - **Code/tests now:** busybox musl/glibc **55/55 on RISC-V and LoongArch**; RV
   `usertests -q` passes; busybox/lmbench/unixbench/iozone/iperf and glibc groups
@@ -16,19 +16,22 @@ has exact QEMU commands and evidence index.
   netperf-glibc 0/5 due SIGKILL leaving netserver stuck in select. Fixed by
   checking `p->killed` in select/ppoll/nanosleep (`271c441`); trim netperf is
   **3x 10/10** after the fix. p18 itself was built just before this last fix.
-- **LA full official disk is running now** (started 2026-12-27 11:27:48, log
-  `/root/oscomp/logs/p18-la-full.log`), using the killed-fix kernel. This is the
-  largest remaining verification item.
-- Evidence: `tests/evidence/p18-*`; code pushed at `124585a` (merge with docs).
+- **LA full official disk completed** (2026-12-27 11:27:48–13:57:34): 24 groups
+  started, 22 END, ltp-musl/glibc timed out, no panic; netperf-musl 5/5,
+  netperf-glibc 3/5 (TCP_RR/CRR after netserver disappears); libctest musl 184
+  Pass, glibc 148 Pass; lmbench/unixbench/iozone all END. See P19.
+- Evidence: `tests/evidence/p18-*` and `p19-*`; code pushed at `fa571d2` / merged docs.
 
 ## Still open
 
-- Finish **LA full official disk** and record per-group results (P19).
+- LA netperf-glibc 3/5 (TCP_RR/TCP_CRR) not yet diagnosed; rerun a trimmed LA
+  netperf test if time.
 - LTP-musl/glibc 300s timeout; remaining syscalls include futex(98),
   fchmodat(53), shmget(194), semtimedop(216), get_robust_list(100).
 - H5 pthread/futex/TLS/socketpair/SysV shm (libcbench/cyclictest).
 - H6 EXT4 extent growth (>4 MiB).
-- If time: rerun final RV full disk with the `p->killed` fix.
+- If time: rerun final RV full disk with the `p->killed` fix (currently validated
+  only by trim netperf 3×10/10).
 
 ## Hard constraints
 
