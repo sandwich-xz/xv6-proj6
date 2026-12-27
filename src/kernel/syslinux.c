@@ -1539,6 +1539,8 @@ sys_linux(uint64 num)
       // SIGCHLD is delivered for wait()/sigsuspend bookkeeping, but default
       // SIGCHLD (or an SA_RESTART handler) must not make netserver's select
       // fail with EINTR.  Only SIGALRM/SIGUSR1 interrupt select/poll here.
+      if (p->killed)
+        return -1;
       if (p->sig_pending & 3)
         return -4;
       memset(rout, 0, sizeof(rout));
@@ -1597,6 +1599,8 @@ sys_linux(uint64 num)
       }
     }
     for (;;) {
+      if (p->killed)
+        return -1;
       if (p->sig_pending & 3)
         return -4;
       n = 0;
@@ -1947,7 +1951,7 @@ sys_linux(uint64 num)
     uint64 uptr = (num == 101) ? a0 : a2;
     if (uptr && copyin(p->pagetable, (char *)ts, uptr, sizeof(ts)) == 0) {
       uint64 ticks = ts[0] * 10 + (ts[1] + 99999999) / 100000000;
-      while (ticks-- > 0)
+      while (ticks-- > 0 && !p->killed)
         l_nap();
     }
     return 0;
