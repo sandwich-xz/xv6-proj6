@@ -14,7 +14,7 @@
 #include "socket.h"
 #include "tcp.h"
 
-#define NSOCK 64
+#define NSOCK 256
 #define SOCKQ 8
 
 struct mbuf {

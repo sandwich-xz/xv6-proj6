@@ -15,7 +15,7 @@
 // tcp_send_seg() is 4096.  Keeping this at 8192 let tcp_input() write past
 // the page and corrupt unrelated kernel memory under iperf traffic.
 #define TCP_RXBUF 4096
-#define TCP_NTcb 64
+#define TCP_NTcb 256
 #define TCP_ACCEPTQ 16
 
 #define F_FIN 0x01
