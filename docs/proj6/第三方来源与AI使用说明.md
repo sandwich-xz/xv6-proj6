@@ -60,7 +60,8 @@
 - **P12–P13（12-26）**：lmbench 复测与临时 syscall trace（试修未提交）。
 - **P14–P15（12-26）**：glibc busybox 的 `statfs`/`sysinfo` 越界写与字段/偏移修正、busybox 双架构 55/55、libctest 重新验证。
 - 同期由 AI 起草/更新的文档包括 `README.md`、`docs/proj6/P1`–`P15`、`最终状态.md`、`官方测例结果.md`、10 页演示 PPT、视频脚本/命令卡；均由团队复核后提交。
-- 演示视频 `proj6-demo-20261226.mp4`（10:33.7，1920×1080）：终端段（1:52.6–7:52.3）为 **真实 Windows Terminal 录屏**，直接运行 QEMU 的 RISC-V / 官方 glibc iperf / LoongArch 实机串口输出；PPT 页由 `答辩演示.pptx` 渲染，旁白由 Windows 内置 Microsoft Huihui Desktop TTS 合成；AI 助手编写并运行录制/合成流程（录制驱动见 `realscreen_demo.py`）；详见 `docs/proj6/演示视频说明.md`。
+- 演示视频 `proj6-demo-20261227.mp4`（17:48.9，1920×1080）：9:39–15:04 为 **真实 Windows Terminal 录屏**，在 VM 中直接运行 QEMU，按字符输入 RISC-V 自测、官方 glibc iperf、P15 证据查看和 LoongArch 自测；PPT 页由 `答辩演示.pptx` 渲染并加慢推近/淡入淡出；旁白由 Windows 内置 Microsoft Huihui Desktop TTS 合成；AI 助手编写并运行录制/合成流程；详见 `docs/proj6/演示视频说明.md`。
+- PPT 版式使用开源 SLAI-PPT（MIT）的 01 波纹学术模板，换为蓝绿配色并重排全部图表；原模板的校名校徽未使用。
 
 ## 四、本队原创部分（相对基线的改动）
 

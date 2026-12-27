@@ -105,11 +105,11 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |
-| `docs/proj6/答辩演示.pptx` | 12 页答辩幻灯片（SLAI 01 波纹学术版式；含 P18–P21 完整盘、netperf 与扩池结果） |
-| `docs/proj6/答辩讲稿.md` | 12 页逐页讲稿 + 11 段实机演示旁白（给队员本人配音用） |
+| `docs/proj6/答辩演示.pptx` | 12 页答辩幻灯片（蓝绿配色，SLAI 01 波纹学术版式，MIT 模板；含 P18–P21 完整盘、netperf 与扩池结果） |
+| `docs/proj6/答辩讲稿.md` | 23 段视频文稿：12 页幻灯片 + 11 段实机演示旁白（对应 17:48 成片） |
 | `docs/proj6/答辩问答准备.md` | 2026-12-26 更新：最新数据、AI 合规、系统演示与线上答辩要点、逐项已知不足 |
-| `docs/proj6/演示视频脚本.md` | **系统演示为主**的 12–14 分钟终稿录制脚本（实机约 8–9 分钟，PPT 仅开场/数据/收尾；2026-12-26 晚更新） |
-| `docs/proj6/演示视频说明.md` | 真实 Windows Terminal 录屏成片 `proj6-demo-20261226.mp4`（10:33.7，1920×1080）的章节时间轴、录制方法＋TTS 旁白说明与哈希 |
+| `docs/proj6/演示视频脚本.md` | 索引到 `答辩讲稿.md`；旧的 17 段 v3 脚本已作废 |
+| `docs/proj6/演示视频说明.md` | 蓝绿版成片 `proj6-demo-20261227.mp4`（17:48.9，1920×1080）的章节时间轴、录制方法、动效与 TTS 说明、哈希 |
 | `docs/proj6/演示命令卡.md` | 录制用命令卡：RISC-V/LoongArch 实机演示、可选 iperf 裁剪盘、预期输出与替补方案 |
 | `docs/proj6/交接说明.md` | 环境、构建、运行、代码地图 |
 | `docs/proj6/协作规范.md` | 分支、提交、评审、分工 |
@@ -117,8 +117,8 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 
 ## 演示视频
 
-- 成片（10:33.7，1920×1080，系统演示为主）：[proj6-demo-20261226.mp4](docs/proj6/演示视频/proj6-demo-20261226.mp4)
-- 完整字幕：[proj6-demo-20261226.srt](docs/proj6/演示视频/proj6-demo-20261226.srt)
+- 成片（17:48.9，1920×1080，蓝绿版 12 页 PPT + 真实终端录屏）：**网盘链接待填**（文件名 `proj6-demo-20261227.mp4`）
+- 完整字幕：[proj6-demo-20261227.srt](docs/proj6/演示视频/proj6-demo-20261227.srt)
 - 制作方式与时间轴：[演示视频说明.md](docs/proj6/演示视频说明.md)
 
 ## 图文文档（Word）
