@@ -117,7 +117,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 
 ## 演示视频
 
-- 成片（17:50.4，1920×1080，蓝绿版 12 页 PPT + 真实终端录屏，团队配音）：**网盘链接待填**（文件名 `proj6-demo-20261227.mp4`）
+- 成片（17:50.4，1920×1080，蓝绿版 12 页 PPT + 真实终端录屏，团队配音）：[百度网盘：吉人自有天相汇报视频.mp4](https://pan.baidu.com/s/1aek3vlECrGpiVqqtz5yv-g?pwd=v6k9)（提取码 `v6k9`）
 - 完整字幕：[proj6-demo-20261227.srt](docs/proj6/演示视频/proj6-demo-20261227.srt)
 - 制作方式与时间轴：[演示视频说明.md](docs/proj6/演示视频说明.md)
 
