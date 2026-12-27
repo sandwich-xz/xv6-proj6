@@ -48,6 +48,7 @@ extern uint64 sys_unlink(void);
 #define L_rt_sigaction 134
 #define L_rt_sigprocmask 135
 #define L_rt_sigreturn 139
+#define L_rt_sigsuspend 133
 #define L_getitimer 102
 #define L_setitimer 103
 #define L_prctl 167
@@ -890,6 +891,7 @@ sys_linux(uint64 num)
   case L_rseq:
   case L_rt_sigprocmask:
   case L_prctl:
+  case 283: // membarrier: single-address-space model, reporting success is enough
     return 0;
   case L_rt_sigaction: {
     uint64 sa[4] = {0, 0, 0, 0};
@@ -916,6 +918,12 @@ sys_linux(uint64 num)
         p->sigusr1_handler = sa[0];
         p->sigusr1_restorer = sa[2];
       }
+    } else if (signum == 17) {
+      old[0] = p->sigchld_handler;
+      if (a1) {
+        p->sigchld_handler = sa[0];
+        p->sigchld_restorer = sa[2];
+      }
     }
     if (a2 && copyout(p->pagetable, a2, (char *)old, 3 * sizeof(uint64)) < 0)
       return -1;
@@ -930,6 +938,14 @@ sys_linux(uint64 num)
     p->sig_active = 0;
     p->sig_saved_valid = 0;
     return a0;
+  }
+  case L_rt_sigsuspend: { // 133: block until a signal interrupts, return -EINTR
+    // A full signal mask is not modelled here: all signals are treated as
+    // unblocked.  Busybox's wait builtin uses sigsuspend to wait for SIGCHLD
+    // after a WNOHANG wait4; kexit sets the pending bit and wakes us.
+    while (p->sig_pending == 0 && !p->killed)
+      l_nap();
+    return (uint64)-4; // -EINTR
   }
   case L_getitimer: {
     uint64 out[4];
@@ -1520,7 +1536,10 @@ sys_linux(uint64 num)
       wait_ticks = ts[0] * 10 + (ts[1] + 99999999) / 100000000;
     }
     for (;;) {
-      if (p->sig_pending)
+      // SIGCHLD is delivered for wait()/sigsuspend bookkeeping, but default
+      // SIGCHLD (or an SA_RESTART handler) must not make netserver's select
+      // fail with EINTR.  Only SIGALRM/SIGUSR1 interrupt select/poll here.
+      if (p->sig_pending & 3)
         return -4;
       memset(rout, 0, sizeof(rout));
       memset(wout, 0, sizeof(wout));
@@ -1578,7 +1597,7 @@ sys_linux(uint64 num)
       }
     }
     for (;;) {
-      if (p->sig_pending)
+      if (p->sig_pending & 3)
         return -4;
       n = 0;
       for (i = 0; i < nfds; i++) {
@@ -1989,6 +2008,12 @@ sys_linux(uint64 num)
       return -1;
     return 0;
   }
+  case 54: { // fchownat：测试均以 root 运行，接受但不改属主
+    char path[MAXPATH];
+    if(a1 && copyinstr(p->pagetable, path, a1, MAXPATH) < 0)
+      return -1;
+    return 0;
+  }
   case L_faccessat: { // 48
     char path[MAXPATH], rpath[MAXPATH];
     struct inode *ip;
@@ -2057,6 +2082,7 @@ sys_linux(uint64 num)
   case 46: // ftruncate：iperf3 用它给 /tmp 下的临时文件定大小，返回成功即可，
            // 后续 write 会按需把文件写长。
     return 0;
+  case 81: // sync：unixbench fstime 在每轮写完后调用
   case 82: // fsync：lmbench lmdd fsync=1；本文件系统写回是同步的
   case 83: // fdatasync
     return 0;

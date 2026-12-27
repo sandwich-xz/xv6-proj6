@@ -1,0 +1,136 @@
+
+OpenSBI v1.3
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|___/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 3
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : sifive_test
+Platform Shutdown Device  : sifive_test
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 342 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 86 KB
+Firmware Heap Offset      : 0x4c000
+Firmware Heap Size        : 38 KB (total), 2 KB (reserved), 9 KB (used), 26 KB (free)
+Firmware Scratch Size     : 4096 B (total), 760 B (used), 3336 B (free)
+Runtime SBI Version       : 1.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 1
+Domain0 HARTs             : 0*,1*,2*
+Domain0 Region00          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region01          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region02          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region03          : 0x0000000000000000-0xffffffffffffffff M: (R,W,X) S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 1
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : time,sstc
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 4
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Count      : 16
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:56 ip 10.0.2.15
+hart 0 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok rtt=6562 ticks
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 1 scripts in /mnt/musl
+autorun: running unixbench_test
+#### OS COMP TEST GROUP START unixbench-musl ####
+Unixbench DHRY2 test(lps): 43367446
+Unixbench WHETSTONE test(MFLOPS): 978.220
+Unixbench SYSCALL test(lps): 99287
+Unixbench CONTEXT test(lps): 10898
+Unixbench PIPE test(lps): 12899
+usertrap(): unexpected scause 0xc pid=28
+            sepc=0x7fa78 stval=0x7fa78 sp=0x54e30 a0=0x11 sz=0x55000
+Unknown signal (core dumped)
+Exec failed at iteration 1
+Reason: No such file or directory
+Unixbench FS_WRITE_SMALL test(KBps): 44
+Unixbench FS_READ_SMALL test(KBps): 203
+Unixbench FS_COPY_SMALL test(KBps): 36
+Unixbench FS_WRITE_MIDDLE test(KBps): 144
+Unixbench FS_READ_MIDDLE test(KBps): 587
+Unixbench FS_COPY_MIDDLE test(KBps): 93
+fstime: write: Operation not permitted
+fstime: write: Operation not permitted
+Unixbench FS_READ_BIG test(KBps): 1171
+fstime: write: Operation not permitted
+Unixbench FS_COPY_BIG test(KBps): 165
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+usertrap(): unexpected scause 0xc pid=73
+            sepc=0x7fa78 stval=0x7fa78 sp=0x54e00 a0=0x11 sz=0x55000
+Unknown signal (core dumped)
+..//ttsstt..sshh:: l liinnee  117:7 :c caann't' to poen ./sopretn. s.r/sco: rtO.pserract:io n Onpoetr apteiromn intotte d
+permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not .pe/trsmti.tsthe:d
+ line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+Unixbench SHELL8 test(lpm): 0
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src.:/ tOspet.rsaht:i oln innoet  1p7e:r cmaint'tte d
+open./ t.s/st.osrht:.s lrci:n eO pe1r7a: ctiaon'n nto ot ppener .m/istotrted
+.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not ../p/tetsrtmsi.sttth:e.d
+ lsih:ne l 1i7:ne ca n17't:  coapne'nt  .o/pseornt ...s//rtscso:tr .tOs.phse:rr lc:atin ieOo pn 1en7ro:at ct aipnoe'n rtnm oiottp tepened
+ r.m/istotretd
+.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+..//ttsstt..sshh::  llinine e 171:7 :c acna'nt' to peonp e.n/ s.or/ts.osrrc: tO.pserrcat:i oOn pneorta pteiromni tntoetd 
+permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not permitted
+./tst.sh: line 17: can't open ./sort.src: Operation not. /ptesrtm.istht:e lid
+ne 17: can't open ./sort.src: Operation not permitted
+..//ttsstt..sshh:: l liinen 17: ec a1n7':t  coapne'nt . /osopretn. s.r/cs:o rOtp.esrract:io n Onpoetr paertimoin ttneodt
+ permitted
+Unixbench SHELL16 test(lpm): 0
+Unixbench ARITHOH test(lps): 4875978097
+Unixbench SHORT test(lps): 170986307
+Unixbench INT test(lps): 173927754
+Unixbench LONG test(lps): 173271459
+Unixbench FLOAT test(lps): 171112525
+Unixbench DOUBLE test(lps): 170893655
+Unixbench HANOI test(lps): 649244
+./syscall: exec /bin/true failed
+usertrap(): unexpected scause 0xc pid=291
+            sepc=0x7fa78 stval=0x7fa78 sp=0x54e10 a0=0x11 sz=0x55000
+Unknown signal (core dumped)
+#### OS COMP TEST GROUP END unixbench-musl ####
+autorun: done unixbench_test timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: scanning /mnt
+autorun: all test scripts finished
