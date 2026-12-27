@@ -13,7 +13,7 @@
   ```
   netperf: create_data_socket: socket: errno 1 fam AF_INET type SOCK_STREAM prot IPPROTO_TCP errmsg Operation not permitted
   ```
-  单独的 netperf 裁剪盘（无 iperf 前置）3 轮均 10/10，说明前置 iperf 组会触发；怀疑 **socket/TCP TCB 池资源耗尽或泄漏**（`socket.c` `NSOCK=64`、`tcp.c` `TCP_NTcb=64`）。修复尚未实施/验证。
+  单独的 netperf 裁剪盘（无 iperf 前置）3 轮均 10/10，说明前置 iperf 组会触发；怀疑 **socket/TCP TCB 池资源耗尽或泄漏**（`socket.c` `NSOCK=64`、`tcp.c` `TCP_NTcb=64`）。已在 P21 修复（两池 64→256）并用 RV/LA 裁剪盘验证；完整盘复测见 P22。
 
 ## 2. p20 各组结果
 
@@ -40,7 +40,7 @@
 - 全盘：iperf-glibc 组之后运行 netperf-glibc，前 3 个 case 成功，TCP_RR/TCP_CRR 报 `establish_control could not establish ... port 12865`。
 - 裁剪盘 `trim-rv-iperf-netperf.img`（只保留 iperf/netperf 脚本）：同样在 netperf-glibc 的 TCP_CRR 失败，明确报错是 **socket() 返回 EPERM**，即 `sock_alloc()`/`tcp_alloc()` 返回 0（当前实现用 -1 表示失败，映射到 EPERM）。
 - 裁剪盘 `trim-rv-netperf.img`（无 iperf）：连续 3 次均 10/10；LA 只保留 netperf 的裁剪盘也是 10/10。因此触发条件与 **前置 iperf 组**相关，而不是 netperf 本身固定失败。
-- 下一步候选修复：提高 `NSOCK`/`TCP_NTcb`，或查 iperf 结束后残留的 socket/TCB 泄漏。此轮尚未改动，因为 p20 已是完整回归结果。
+- 修复：P21 将 `NSOCK` 与 `TCP_NTcb` 提高到 256；RV/LA 的 iperf+netperf 裁剪盘均验证 10/10。完整盘复测见 P22。
 
 ## 4. 剩余
 

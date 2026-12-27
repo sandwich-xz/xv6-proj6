@@ -63,7 +63,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V busybox musl（裁剪盘） | **55/55 success**（2026-12-24：RTC 设备修 hwclock，Linux `renameat/renameat2` + ext4 rename 修 mv/rmdir；2026-12-26 复跑仍 55/55），组正常结束 |
 | glibc busybox（裁剪盘） | **RISC-V 55/55；LoongArch 55/55**（2026-12-26 P14/P15：修复 statfs/sysinfo 结构体 copyout 越界写及字段偏移导致 `*** stack smashing detected ***`），组 timedout=0 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
-| 完整官方测试盘 | 2026-12-27 RV 与 LA 完整官方盘（musl+glibc，原超时）均走完全部 24 组：各 22 组 END，ltp-musl/glibc 300 s 超时，无 panic（P18/P19/P20）。最终 RV p20：netperf-musl 5/5、glibc 3/5；LA 也是 musl 5/5、glibc 3/5。纯 netperf 裁剪盘仍 10/10，但 iperf+netperf 裁剪盘可复现 `socket: EPERM`，疑似 iperf 后 socket/TCP 池资源耗尽（P20）。 |
+| 完整官方测试盘 | 2026-12-27 RV 与 LA 完整官方盘（musl+glibc，原超时）均走完全部 24 组：各 22 组 END，ltp-musl/glibc 300 s 超时，无 panic（P18/P19/P20）。最终 RV p20：netperf-musl 5/5、glibc 3/5；LA 也是 musl 5/5、glibc 3/5。纯 netperf 裁剪盘仍 10/10，但 iperf+netperf 裁剪盘可复现 `socket: EPERM`；P21 将 `NSOCK`/`TCP_NTcb` 64→256 后两架构裁剪盘均 10/10。 |
 | libctest（RISC-V 裁剪盘，原始超时） | **2026-12-26 P15 后复跑：musl 217 END / 180 Pass / 37 FAIL；glibc 217 END / 141 Pass / 76 FAIL**；均 timedout=0、无 panic，`statvfs` 已通过（P10 旧计数 178/39、138/79） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
@@ -101,6 +101,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P18-最终RV完整盘与SIGKILL残留修复.md` | 2026-12-27 P18：最终 RV 全盘 24 组（22 END，LTP×2 超时）；netperf-glibc 0/5 的 SIGKILL/select 残留根因与修复（trim 3×10/10）；LA 全盘启动；证据 `p18-*` |
 | `docs/proj6/P19-LoongArch完整官方盘回归.md` | 2026-12-27 P19：LA 完整官方盘全 24 组（22 END，LTP×2 超时）；netperf-musl 5/5、netperf-glibc 3/5；证据 `p19-*` |
 | `docs/proj6/P20-最终RV完整盘与netperf资源问题.md` | 2026-12-27 P20：最终 RV 全盘（killed 修复后）22 END；netperf-glibc 3/5；iperf+netperf 裁剪盘复现 socket EPERM，疑似 socket/TCP 池耗尽；证据 `p20-*` |
+| `docs/proj6/P21-socket与TCP池耗尽修复.md` | 2026-12-27 P21：NSOCK/TCP_NTcb 64→256；RV/LA iperf+netperf 裁剪盘均 10/10；证据 `p21-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |
