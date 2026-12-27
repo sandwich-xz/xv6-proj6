@@ -1,0 +1,210 @@
+log: /root/oscomp/logs/p18-la-full.log
+size: 18663810 bytes; lines: 441941
+sha256: 578dd9a5e888aeb09cccb72a976cdc2d8990a34864d0c7af49fe82d66ad6fcc7
+generated: 2026-12-27 13:57:43
+
+### basic-musl : END  (line 15..193)
+  autorun: autorun: done basic_testcode timedout=0 status=0
+  start_markers: 32
+  end_markers: 25
+  exit_ok: 0
+
+### busybox-musl : END  (line 196..382)
+  autorun: autorun: done busybox_testco timedout=0 status=0
+  testcases: 55
+  success: 55
+
+### lua-musl : END  (line 385..395)
+  autorun: autorun: done lua_testcode.s timedout=0 status=0
+  testcases: 9
+  success: 9
+
+### libctest-musl : END  (line 398..437999)
+  autorun: autorun: done libctest_testc timedout=0 status=0
+  start_markers: 217
+  end_markers: 217
+  pass: 184
+  fail_lines (33):
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [timed out]
+    - FAIL pthread_cond [timed out]
+    - FAIL pthread_tsd [status 1]
+    - FAIL setjmp [status 1]
+    - FAIL utime [status 1]
+    - FAIL daemon_failure [unknown]
+    - FAIL fflush_exit [timed out]
+    - FAIL pthread_robust_detach [timed out]
+    - FAIL pthread_cancel_sem_wait [status 1]
+    - FAIL pthread_cond_smasher [status 1]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [timed out]
+    - FAIL pthread_rwlock_ebusy [status 1]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [timed out]
+    - FAIL pthread_cond [timed out]
+    - FAIL pthread_tsd [status 1]
+    - FAIL sem_init [timed out]
+    - FAIL setjmp [status 1]
+    - FAIL tls_init [status 1]
+    - FAIL tls_local_exec [unknown]
+    - FAIL utime [status 1]
+    - FAIL daemon_failure [unknown]
+    - FAIL fflush_exit [unknown]
+    - FAIL pthread_robust_detach [timed out]
+    - FAIL pthread_cond_smasher [status 1]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [timed out]
+    - FAIL pthread_rwlock_ebusy [unknown]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL tls_get_new_dtv [timed out]
+
+### libcbench-musl : END  (line 438002..438008)
+  autorun: autorun: done libcbench_test timedout=0 status=0
+  bench_entries: 1
+  usertrap: 1
+
+### iperf-musl : END  (line 438011..438130)
+  autorun: autorun: done iperf_testcode timedout=0 status=0
+  cases: 6
+  success: 6
+
+### netperf-musl : END  (line 438133..438184)
+  autorun: autorun: done netperf_testco timedout=0 status=0
+  cases: 5
+  success: 5
+
+### cyclictest-musl : END  (line 438187..438206)
+  autorun: autorun: done cyclictest_tes timedout=0 status=0
+  cases: 4
+  success: 0
+  fail_names (4):
+    - NO_STRESS_P1
+    - NO_STRESS_P8
+    - STRESS_P1
+    - STRESS_P8
+
+### lmbench-musl : END  (line 438209..438247)
+  autorun: autorun: done lmbench_testco timedout=0 status=0
+
+### unixbench-musl : END  (line 438250..438349)
+  autorun: autorun: done unixbench_test timedout=0 status=0
+
+### iozone-musl : END  (line 438352..438603)
+  autorun: autorun: done iozone_testcod timedout=0 status=0
+
+### ltp-musl : NO-END  (line 438606..EOF)
+  last_nonempty: autorun: running basic_testcode
+
+### basic-glibc : END  (line 438789..438967)
+  autorun: autorun: done basic_testcode timedout=0 status=0
+  start_markers: 32
+  end_markers: 25
+  exit_ok: 0
+
+### busybox-glibc : END  (line 438970..439154)
+  autorun: autorun: done busybox_testco timedout=0 status=0
+  testcases: 55
+  success: 55
+
+### lua-glibc : END  (line 439157..439167)
+  autorun: autorun: done lua_testcode.s timedout=0 status=0
+  testcases: 9
+  success: 9
+
+### libctest-glibc : END  (line 439170..440821)
+  autorun: autorun: done libctest_testc timedout=0 status=0
+  start_markers: 215
+  end_markers: 215
+  pass: 148
+  fail_lines (67):
+    - FAIL clocale_mbfuncs [status 1]
+    - FAIL fnmatch [status 1]
+    - FAIL fscanf [status 1]
+    - FAIL fwscanf [unknown]
+    - FAIL iconv_open [unknown]
+    - FAIL mbc [status 83]
+    - FAIL pthread_cancel_points [status 1]
+    - FAIL pthread_cancel [unknown]
+    - FAIL pthread_cond [unknown]
+    - FAIL pthread_tsd [status 1]
+    - FAIL setjmp [status 1]
+    - FAIL sscanf [status 1]
+    - FAIL strftime [status 1]
+    - FAIL strtol [status 1]
+    - FAIL swprintf [status 1]
+    - FAIL utime [status 1]
+    - FAIL wcstol [status 1]
+    - FAIL dn_expand_empty [status 1]
+    - FAIL dn_expand_ptr_0 [status 1]
+    - /tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuite-rYg8Tt/tmp/testsuit
+    - FAIL fgetwc_buffering [unknown]
+    - FAIL iconv_roundtrips [unknown]
+    - FAIL pthread_robust_detach [unknown]
+    - FAIL pthread_cancel_sem_wait [status 1]
+    - FAIL pthread_cond_smasher [unknown]
+    - FAIL pthread_condattr_setclock [unknown]
+    - FAIL pthread_exit_cancel [status 1]
+    - FAIL pthread_once_deadlock [unknown]
+    - FAIL pthread_rwlock_ebusy [status 1]
+    - FAIL regex_ere_backref [status 1]
+    - FAIL regex_escaped_high_byte [status 1]
+    - FAIL rlimit_open_files [status 1]
+    - FAIL clocale_mbfuncs [status 1]
+    - FAIL fnmatch [status 1]
+    - FAIL fscanf [status 1]
+    - FAIL fwscanf [status 1]
+    - FAIL iconv_open [unknown]
+    - FAIL mbc [status 83]
+    - FAIL pthread_cancel_points [unknown]
+    - FAIL pthread_cancel [unknown]
+    ... (27 more)
+
+### libcbench-glibc : END  (line 440824..440830)
+  autorun: autorun: done libcbench_test timedout=0 status=0
+  bench_entries: 1
+  usertrap: 1
+
+### iperf-glibc : END  (line 440833..440952)
+  autorun: autorun: done iperf_testcode timedout=0 status=0
+  cases: 6
+  success: 6
+
+### netperf-glibc : END  (line 440955..440992)
+  autorun: autorun: done netperf_testco timedout=0 status=0
+  cases: 5
+  success: 3
+  fail_names (2):
+    - TCP_RR
+    - TCP_CRR
+
+### cyclictest-glibc : END  (line 440995..441030)
+  autorun: autorun: done cyclictest_tes timedout=0 status=0
+  cases: 4
+  success: 0
+  fail_names (4):
+    - NO_STRESS_P1
+    - NO_STRESS_P8
+    - STRESS_P1
+    - STRESS_P8
+
+### lmbench-glibc : END  (line 441033..441102)
+  autorun: autorun: done lmbench_testco timedout=0 status=0
+
+### unixbench-glibc : END  (line 441105..441252)
+  autorun: autorun: done unixbench_test timedout=0 status=0
+
+### iozone-glibc : END  (line 441255..441506)
+  autorun: autorun: done iozone_testcod timedout=0 status=0
+
+### ltp-glibc : NO-END  (line 441509..EOF)
+  last_nonempty: autorun: all test scripts finished
+
+=== GLOBAL ===
+groups_started: 24; groups_ended: 22
+panic_lines: 0
+usertrap_lines: 38
+timedout=1_lines: 2
+watchdog_lines: 0
+exit_process/terminate-timeout line: no
+unimplemented_syscalls: 98=436833, 53=84, 435=81, 194=14, 216=8, 100=2

@@ -1,32 +1,45 @@
 # AI Handover — proj6 open work
 
-**Read first:** [`docs/proj6/P16-lmbench组跑通与回归.md`](docs/proj6/P16-lmbench组跑通与回归.md)
+**Read first:** [`docs/proj6/P20-最终RV完整盘与netperf资源问题.md`](docs/proj6/P20-最终RV完整盘与netperf资源问题.md)
 and [`docs/proj6/最终状态.md`](docs/proj6/最终状态.md).
-The older [`docs/proj6/AI接手-剩余问题与复现指南.md`](docs/proj6/AI接手-剩余问题与复现指南.md)
-has exact QEMU commands and evidence index; its top block notes 2026-12-26 updates.
+P18/P19 hold the RV/LA full-disk history; the older
+[`docs/proj6/AI接手-剩余问题与复现指南.md`](docs/proj6/AI接手-剩余问题与复现指南.md)
+has exact QEMU commands and evidence index.
 
-## Snapshot (2026-12-26)
+## Snapshot (2026-12-27, after final RV p20)
 
-- **Code/tests now:** busybox musl and glibc **55/55 on both RISC-V and LoongArch** (trimmed official disk).
-- **2026-12-26 RV full official disk run reached all 24 groups** (musl+glibc): 22 groups END, ltp-musl/glibc timed out at 300s, no panic. lmbench/unixbench/iozone/glibc groups all END. Evidence: `tests/evidence/p17-rv-full-before-select-fix.log`.
-  That build's netperf 1/5 was a SIGCHLD-induced select EINTR regression, fixed afterwards; trimmed netperf 10/10 (P17).
-- Regressions: RV `usertests -q` `ALL TESTS PASSED`; RV iperf 3/3; musl/glibc busybox 55/55.
-- **Still open:** full official **LA** disk; LTP timeouts; H5 pthread/futex/TLS/socketpair/SysV shm;
-  H6 EXT4 extent growth (>4 MiB); cyclictest/libcbench; a final RV full-disk rerun with the select fix.
+- **Code/tests now:** busybox musl/glibc **55/55 on RISC-V and LoongArch**; RV
+  `usertests -q` passes; busybox/lmbench/unixbench/iozone/iperf and glibc groups
+  all reach END on the final RV full disk (see P18).
+- **2026-12-27 final RV p20 full official disk (killed fix included):** 24 groups
+  started, **22 END** (ltp-musl/glibc timed out at 300s), no panic;
+  netperf-musl 5/5, netperf-glibc 3/5 (TCP_RR/CRR after UDP_RR); libctest
+  musl 184 Pass, glibc 144 Pass. See P20.
+- **p20 netperf-glibc residual:** pure netperf trim image is 10/10, but an
+  iperf+netperf trim image reproduces TCP_CRR failure with `create_data_socket:
+  socket: Operation not permitted`, suggesting socket/TCP pool exhaustion
+  (`NSOCK=64`, `TCP_NTcb=64`) after the iperf groups. Not fixed yet.
+- **LA full official disk completed** (2026-12-27 11:27:48–13:57:34): 24 groups
+  started, 22 END, ltp-musl/glibc timed out, no panic; netperf-musl 5/5,
+  netperf-glibc 3/5; libctest musl 184 Pass, glibc 148 Pass. See P19.
+- Evidence: `tests/evidence/p18-*` and `p19-*`; code pushed at `fa571d2` / merged docs.
 
-## Priority queue
+## Still open
 
-1. Run the **full official LA disk** (original autorun timeouts, fresh boot) and, if time, a final RV full run
-   with the select fix; record per-group markers.
-2. H5 threads (clone(CLONE_VM) + futex + TLS) for libcbench/cyclictest.
-3. H6 extent growth for >4 MiB files.
-4. H7 unixbench / iozone / ltp / glibc group triage.
+- netperf-glibc 3/5 on both full disks (TCP_RR/TCP_CRR); likely socket/TCP pool
+  exhaustion after iperf groups (see P20).
+- LTP-musl/glibc 300s timeout; remaining syscalls include futex(98),
+  fchmodat(53), shmget(194), semtimedop(216), get_robust_list(100).
+- H5 pthread/futex/TLS/socketpair/SysV shm (libcbench/cyclictest).
+- H6 EXT4 extent growth (>4 MiB).
+- If time: try raising NSOCK/TCP_NTcb or fix the iperf-induced socket/TCB leak,
+  then verify with the iperf+netperf trim image.
 
 ## Hard constraints
 
 - Never modify official disks: always `snapshot=on`.
 - One QEMU at a time; `make all` before switching architectures.
-- Do not trust `autorun: done ... status=0` alone; read inner success/FAIL/timeout markers.
-- Do not use short-timeout watchdog-killed runs as final evidence.
-- Do not claim unverified passes. Save evidence in `tests/evidence/`, update docs,
-  commit, and push **GitLab** `main`/`master` (per current user instruction; do not push GitHub).
+- Read inner success/FAIL/timeout markers, not only `status=0`.
+- Do not use short-timeout/watchdog-killed runs as final evidence.
+- Save evidence in `tests/evidence/`, update docs, commit, and push GitLab
+  `main`/`master` (do not push GitHub).

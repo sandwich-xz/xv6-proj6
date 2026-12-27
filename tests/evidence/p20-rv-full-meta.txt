@@ -1,0 +1,6 @@
+start: 2026-12-27 14:01:39 CST
+git: c2225a1f9cd2511adb72be704eb2da1fac94b485
+95973543db6b84a9a5e70f30da466ce292867aff5b689fb14c88dc9406e378b8  /root/oscomp/tools/sdcard-rv.img
+f37cafc12f787558314bc1d739fc59581ea7ae5bef103ebc622283fed8d4b1ad  kernel-rv
+c599457e908fff3efb41bbad390e3919d9a1e7fd30c773feee28c84e23754d41  disk.img
+end: 2026-12-27 16:15:19 CST rc=0 elapsed=8013s
