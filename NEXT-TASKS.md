@@ -24,8 +24,9 @@ has exact QEMU commands and evidence index.
 
 ## Still open
 
-- LA netperf-glibc 3/5 (TCP_RR/TCP_CRR) not yet diagnosed; rerun a trimmed LA
-  netperf test if time.
+- LA netperf-glibc 3/5 in the full run (TCP_RR/TCP_CRR after netserver
+  disappears); the subsequent trimmed LA netperf retest was 10/10, so this is
+  intermittent/state-dependent.
 - LTP-musl/glibc 300s timeout; remaining syscalls include futex(98),
   fchmodat(53), shmget(194), semtimedop(216), get_robust_list(100).
 - H5 pthread/futex/TLS/socketpair/SysV shm (libcbench/cyclictest).

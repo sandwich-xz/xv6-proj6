@@ -35,7 +35,7 @@
 
 - 成功：UDP_STREAM、TCP_STREAM、UDP_RR；
 - 失败：TCP_RR、TCP_CRR，报 `establish_control could not establish the control connection ... port 12865`；
-- 现象是前三个 case 之后 netserver 已经不在监听；组本身正常 END。该问题未定位/未修，可能是 LA 网络栈/清理时序的偶发问题。RV 在 killed 修复后 trim netperf 为 3 轮 10/10；LA 的 netperf-glibc 仍需单独复测。
+- 现象是前三个 case 之后 netserver 已经不在监听；组本身正常 END。该问题未定位。随后用只保留 netperf 脚本的 **LA 裁剪盘**复测：musl+glibc 两组均 **10/10 success**（`p19-la-netperf-trim.log`），说明全盘的 3/5 是间歇性/全盘状态相关，并非稳定失败。
 
 ## 4. 剩余未实现 syscall（本轮日志统计）
 

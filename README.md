@@ -63,7 +63,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | RISC-V busybox musl（裁剪盘） | **55/55 success**（2026-12-24：RTC 设备修 hwclock，Linux `renameat/renameat2` + ext4 rename 修 mv/rmdir；2026-12-26 复跑仍 55/55），组正常结束 |
 | glibc busybox（裁剪盘） | **RISC-V 55/55；LoongArch 55/55**（2026-12-26 P14/P15：修复 statfs/sysinfo 结构体 copyout 越界写及字段偏移导致 `*** stack smashing detected ***`），组 timedout=0 |
 | iperf / netperf | 通过（RISC-V 与 LoongArch，musl/glibc；官方裁剪盘。RISC-V glibc iperf 偶发挂起已根治：根因是用户 FPU/LSX 寄存器未随进程保存/恢复，修复后 RV 30/30（两轮共 60 次）、LA 19/20（1 次为启动早期卡死），见 P11） |
-| 完整官方测试盘 | 2026-12-27 RV 与 LA 完整官方盘（musl+glibc，原超时）均走完全部 24 组：各 22 组 END，ltp-musl/glibc 300 s 超时，无 panic（P18/P19）。RV netperf-musl 5/5、glibc 0/5（kill -9 后 netserver 残留，已修，trim 3×10/10）；LA netperf-musl 5/5、glibc 3/5（TCP_RR/CRR 后服务器消失，未修）。 |
+| 完整官方测试盘 | 2026-12-27 RV 与 LA 完整官方盘（musl+glibc，原超时）均走完全部 24 组：各 22 组 END，ltp-musl/glibc 300 s 超时，无 panic（P18/P19）。RV netperf-musl 5/5、glibc 0/5（kill -9 后 netserver 残留，已修，trim 3×10/10）；LA netperf-musl 5/5、glibc 3/5（TCP_RR/CRR 后服务器消失；随后 LA 裁剪盘 netperf 两 libc 均 10/10，属间歇性问题）。 |
 | libctest（RISC-V 裁剪盘，原始超时） | **2026-12-26 P15 后复跑：musl 217 END / 180 Pass / 37 FAIL；glibc 217 END / 141 Pass / 76 FAIL**；均 timedout=0、无 panic，`statvfs` 已通过（P10 旧计数 178/39、138/79） |
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
