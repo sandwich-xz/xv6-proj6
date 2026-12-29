@@ -277,3 +277,8 @@ extern int boot_hart;
 void proc_update_cwdpath(struct proc *, const char *);
 
 void start_secondary_harts(void);
+
+// rng.c
+void            rng_init(void);
+void            rng_bytes(void *, int);
+uint32          rng_u32(void);

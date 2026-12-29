@@ -252,7 +252,7 @@ tcp_connect(struct tcb *t, uint ip, ushort port)
 {
   t->rip = ip;
   t->rport = port;
-  t->iss = (uint)ticks * 64000 + t->lport;
+    t->iss = rng_u32();
   t->snd_nxt = t->iss;
   t->snd_una = t->iss;
   t->state = T_SYN_SENT;
@@ -564,7 +564,7 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     t->rip = src;
     t->rport = sport;
     t->rcv_nxt = seq + 1;
-    t->iss = (uint)ticks * 64000 + dport + 7;
+    t->iss = rng_u32();
     t->snd_nxt = t->iss;
     t->snd_una = t->iss;
     t->state = T_SYN_RCVD;

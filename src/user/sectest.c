@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// sectest：在本机 TCP 环回上自测安全通道：
+//   1) 正确 PSK：握手、双向数据记录、close_notify 全部成功；
+//   2) 错误 PSK：双方握手必须被拒绝。
+#include "kernel/types.h"
+#include "kernel/stat.h"
+#include "user/user.h"
+#include "libsec/sec.h"
+#include "sec_user.h"
+
+#define LOCAL_IP 0x0a00020f // 10.0.2.15
+
+// 原生 xv6 用户栈只有 4 KiB；大缓冲区放静态区，避免叠加库栈帧后溢出。
+static char cbuf[SEC_MAX_PLAIN + 1];
+static char sbuf[SEC_MAX_PLAIN + 1];
+static char sreply[SEC_MAX_PLAIN + 16];
+
+static int
+run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok)
+{
+  int ls, fd, pid, status;
+  uchar crnd[SEC_RANDOM_LEN], srnd[SEC_RANDOM_LEN];
+
+  ls = socket(2, 1, 0);
+  if (ls < 0)
+    return -1;
+  if (bind(ls, (int)port) < 0) {
+    close(ls);
+    return -1;
+  }
+  if (listen(ls) < 0) {
+    close(ls);
+    return -1;
+  }
+
+  pid = fork();
+  if (pid == 0) {
+    // 子进程：客户端
+    struct sec_io io;
+    struct sec_chan ch;
+    int c, r, n;
+    const char *msg = "client says hi";
+
+    c = socket(2, 1, 0);
+    if (c < 0)
+      exit(1);
+    if (connect(c, LOCAL_IP, (int)port) < 0)
+      exit(2);
+    sec_io_from_fd(&io, c);
+    if (sec_urandom(crnd, sizeof(crnd)) < 0)
+      exit(3);
+    r = sec_handshake_client(&ch, &io, cpsk, crnd);
+    if (!expect_ok) {
+      // 预期握手失败：失败则本进程退出码 0
+      sec_destroy(&ch);
+      close(c);
+      exit(r != SEC_OK ? 0 : 1);
+    }
+    if (r != SEC_OK)
+      exit(4);
+    if (sec_send(&ch, &io, (const uchar *)msg, strlen(msg)) != SEC_OK)
+      exit(5);
+    n = sec_recv(&ch, &io, (uchar *)cbuf, sizeof(cbuf) - 1);
+    if (n <= 0)
+      exit(6);
+    cbuf[n] = 0;
+    if (strcmp(cbuf, "pong: client says hi") != 0)
+      exit(7);
+    n = sec_recv(&ch, &io, (uchar *)cbuf, sizeof(cbuf) - 1);
+    if (n != 0)
+      exit(8);
+    sec_close(&ch, &io);
+    sec_destroy(&ch);
+    close(c);
+    exit(0);
+  }
+
+  // 父进程：服务端
+  fd = accept(ls);
+  if (fd < 0) {
+    close(ls);
+    wait(&status);
+    return -1;
+  }
+  {
+    struct sec_io io;
+    struct sec_chan ch;
+    int r, n, plen, i;
+
+    sec_io_from_fd(&io, fd);
+    if (sec_urandom(srnd, sizeof(srnd)) < 0) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    r = sec_handshake_server(&ch, &io, spsk, srnd);
+    if (!expect_ok) {
+      sec_destroy(&ch);
+      close(fd);
+      close(ls);
+      wait(&status);
+      // 服务端握手术必须失败，且客户端也按预期失败（退出码 0）
+      return (r != SEC_OK && status == 0) ? 0 : -1;
+    }
+    if (r != SEC_OK) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    n = sec_recv(&ch, &io, (uchar *)sbuf, sizeof(sbuf) - 1);
+    if (n <= 0) {
+      sec_destroy(&ch);
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    sbuf[n] = 0;
+    plen = 0;
+    sreply[plen++] = 'p';
+    sreply[plen++] = 'o';
+    sreply[plen++] = 'n';
+    sreply[plen++] = 'g';
+    sreply[plen++] = ':';
+    sreply[plen++] = ' ';
+    for (i = 0; i < n; i++)
+      sreply[plen++] = sbuf[i];
+    r = sec_send(&ch, &io, (const uchar *)sreply, (uint)plen);
+    if (r != SEC_OK) {
+      sec_destroy(&ch);
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    sec_close(&ch, &io);
+    sec_destroy(&ch);
+  }
+  close(fd);
+  close(ls);
+  wait(&status);
+  return status == 0 ? 0 : -1;
+}
+
+int
+main(void)
+{
+  uchar badpsk[SEC_PSK_LEN];
+  uchar r1[32], r2[32], z[32];
+  int pass = 0, total = 0, i;
+
+  total++;
+  memset(z, 0, sizeof(z));
+  if (sec_urandom(r1, sizeof(r1)) == 0 && sec_urandom(r2, sizeof(r2)) == 0 &&
+      memcmp(r1, r2, sizeof(r1)) != 0 && memcmp(r1, z, sizeof(r1)) != 0) {
+    printf("sectest: [0] /dev/urandom differs across reads OK\n");
+    pass++;
+  } else {
+    printf("sectest: [0] FAIL urandom sanity\n");
+  }
+
+  total++;
+  if (run_pair(9443, sec_demo_psk(), sec_demo_psk(), 1) == 0) {
+    printf("sectest: [1] handshake/data/close_notify OK\n");
+    pass++;
+  } else {
+    printf("sectest: [1] FAIL positive case\n");
+  }
+
+  for (i = 0; i < SEC_PSK_LEN; i++)
+    badpsk[i] = (uchar)(sec_demo_psk()[i] ^ (i == 0 ? 0x01 : 0));
+  total++;
+  if (run_pair(9444, badpsk, sec_demo_psk(), 0) == 0) {
+    printf("sectest: [2] wrong PSK rejected by both sides OK\n");
+    pass++;
+  } else {
+    printf("sectest: [2] FAIL wrong-PSK case\n");
+  }
+
+  printf("sectest: %d/%d PASS\n", pass, total);
+  exit(pass == total ? 0 : 1);
+}

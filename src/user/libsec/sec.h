@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// libsec：xv6 用户态国密算法库与安全记录层。
+//
+// 提供：
+//   - SM3 哈希（GB/T 32905-2016）
+//   - HMAC-SM3（RFC 2104）、HKDF-SM3（RFC 5869 的 HMAC-SM3 版本）
+//   - SM4 分组密码（GB/T 32907-2016）
+//   - SM4-GCM 认证加密（GCM 模式，96 位 nonce，128 位 tag）
+//   - 基于预共享密钥（PSK）的双向认证握手与记录层
+//
+// 该库不依赖 libc、不做动态分配，xv6 用户程序与宿主机测试共用。
+// 注意：这是“国密算法安全通道”，不是完整 TLCP/TLS，也不含证书体系。
+#ifndef XV6_LIBSEC_H
+#define XV6_LIBSEC_H
+
+#include "kernel/types.h"
+
+#define SEC_SM3_LEN 32
+#define SEC_SM4_KEY_LEN 16
+#define SEC_SM4_BLOCK_LEN 16
+#define SEC_GCM_NONCE_LEN 12
+#define SEC_GCM_TAG_LEN 16
+#define SEC_PSK_LEN 32
+#define SEC_RANDOM_LEN 32
+
+// 单条记录明文上限：远小于 TCP 接收缓冲（4 KiB），便于后续下沉到内核。
+#define SEC_MAX_PLAIN 1024
+
+// 记录头：type(1) | version(1) | length(2, 大端，等于明文长度)
+#define SEC_RECORD_HDR_LEN 4
+#define SEC_RECORD_VERSION 1
+
+#define SEC_REC_APP 1
+#define SEC_REC_CLOSE 2
+
+// 握手消息类型（明文帧：type(1) | len(2, 大端) | body）
+#define SEC_HS_CLIENT_HELLO 1
+#define SEC_HS_SERVER_HELLO 2
+#define SEC_HS_CLIENT_FINISHED 3
+#define SEC_PROTO_VERSION 1
+// 私有套件号：PSK + SM4-GCM + SM3（不是 IANA/TLS 注册值）
+#define SEC_SUITE_PSK_SM4_GCM_SM3 0xe001
+
+#define SEC_OK 0
+#define SEC_ERR_IO -1
+#define SEC_ERR_AUTH -2
+#define SEC_ERR_FORMAT -3
+#define SEC_ERR_STATE -4
+#define SEC_ERR_TOO_LONG -5
+#define SEC_ERR_EOF -6
+#define SEC_ERR_TRUNC -7
+
+// 字节流读写回调。read 读满 len 返回 len，正常 EOF 返回 0，其他返回 <0；
+// write 写满 len 返回 len，否则返回 <0。由调用方按 xv6 socket / 内存队列实现。
+struct sec_io {
+  void *ctx;
+  int (*read)(void *ctx, uchar *buf, uint len);
+  int (*write)(void *ctx, uchar *buf, uint len);
+};
+
+// ---------------- SM3 ----------------
+struct sm3_ctx {
+  uint32 h[8];
+  uint64 total; // 已处理的字节数
+  uchar buf[64];
+  uint buf_len;
+};
+
+void sm3_init(struct sm3_ctx *c);
+void sm3_update(struct sm3_ctx *c, const uchar *data, uint len);
+void sm3_final(struct sm3_ctx *c, uchar out[SEC_SM3_LEN]);
+void sm3_hash(const uchar *data, uint len, uchar out[SEC_SM3_LEN]);
+
+// ---------------- HMAC-SM3 / HKDF-SM3 ----------------
+struct hmac_sm3_ctx {
+  struct sm3_ctx inner;
+  uchar opad[64];
+};
+
+void hmac_sm3_init(struct hmac_sm3_ctx *c, const uchar *key, uint klen);
+void hmac_sm3_update(struct hmac_sm3_ctx *c, const uchar *data, uint len);
+void hmac_sm3_final(struct hmac_sm3_ctx *c, uchar out[SEC_SM3_LEN]);
+void hmac_sm3(const uchar *key, uint klen, const uchar *data, uint dlen,
+              uchar out[SEC_SM3_LEN]);
+
+void hkdf_sm3_extract(const uchar *salt, uint slen, const uchar *ikm,
+                      uint ilen, uchar out[SEC_SM3_LEN]);
+void hkdf_sm3_expand(const uchar *prk, uint prklen, const uchar *info,
+                     uint ilen, uchar *out, uint olen);
+
+// ---------------- SM4 ----------------
+struct sm4_ctx {
+  uint32 rk[32];
+};
+
+void sm4_setkey_enc(struct sm4_ctx *c, const uchar key[16]);
+void sm4_setkey_dec(struct sm4_ctx *c, const uchar key[16]);
+void sm4_encrypt_block(const struct sm4_ctx *c, const uchar in[16],
+                       uchar out[16]);
+void sm4_decrypt_block(const struct sm4_ctx *c, const uchar in[16],
+                       uchar out[16]);
+
+// ---------------- SM4-GCM ----------------
+// 成功返回 0；解密认证失败返回 -1 且不写出明文。
+int sm4_gcm_encrypt(const uchar *key, const uchar *nonce, const uchar *aad,
+                    uint alen, const uchar *pt, uint ptlen, uchar *ct,
+                    uchar *tag);
+int sm4_gcm_decrypt(const uchar *key, const uchar *nonce, const uchar *aad,
+                    uint alen, const uchar *ct, uint ctlen, const uchar *tag,
+                    uchar *pt);
+
+// ---------------- 记录层 ----------------
+// 每个方向独立密钥；nonce = iv(4) || seq(8, 大端)；seq 从 0 递增，严格校验。
+struct sec_record_ctx {
+  uchar key[SEC_SM4_KEY_LEN];
+  uchar iv[4];
+  uint64 seq;
+};
+
+struct sec_chan {
+  int established;
+  struct sec_record_ctx tx;
+  struct sec_record_ctx rx;
+};
+
+int sec_record_seal(struct sec_record_ctx *r, uchar type, const uchar *pt,
+                    uint ptlen, uchar *out, uint *outlen);
+int sec_record_open(struct sec_record_ctx *r, const uchar *in, uint inlen,
+                    uchar *type, uchar *pt, uint maxlen, uint *ptlen);
+
+// 客户端/服务端握手。random 由调用方提供 32 字节随机数（xv6 下读 /dev/urandom）。
+int sec_handshake_client(struct sec_chan *c, struct sec_io *io,
+                         const uchar psk[SEC_PSK_LEN],
+                         const uchar client_random[SEC_RANDOM_LEN]);
+int sec_handshake_server(struct sec_chan *c, struct sec_io *io,
+                         const uchar psk[SEC_PSK_LEN],
+                         const uchar server_random[SEC_RANDOM_LEN]);
+
+int sec_send(struct sec_chan *c, struct sec_io *io, const uchar *data,
+             uint len);
+// 返回一条应用记录的明文字节数；0 表示收到 close_notify；<0 为错误码。
+int sec_recv(struct sec_chan *c, struct sec_io *io, uchar *buf, uint maxlen);
+int sec_close(struct sec_chan *c, struct sec_io *io);
+void sec_destroy(struct sec_chan *c);
+
+#endif

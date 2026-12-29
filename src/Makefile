@@ -4,6 +4,7 @@ ARCH ?= riscv
 
 COMMON_OBJS = \
   $K/console.o \
+  $K/rng.o \
   $K/printf.o \
   $K/uart.o \
   $K/kalloc.o \
@@ -261,6 +262,9 @@ UPROGS=\
 	$U/_binbasename\
 	$U/_bintrue\
 	$U/_binfalse\
+	$U/_secclient\
+	$U/_secserver\
+	$U/_sectest\
 
 ifeq ($(ARCH),riscv)
 # linuxhello.c contains raw RISC-V Linux syscall assembly.
@@ -293,6 +297,24 @@ $(EXT2IMG): hello.c user/static-hello-linux user/asm-hello-linux $K/param.h
 $(FAT32IMG): mkfs/mkfat32 $K/param.h
 	rm -f $(FAT32IMG)
 	mkfs/mkfat32 $(FAT32IMG)
+
+# 国密安全通道库（用户态 libsec）
+SEC_OBJS = \
+	$U/libsec/sm3.o \
+	$U/libsec/sm4.o \
+	$U/libsec/sec.o
+
+$U/_secclient: $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(OBJDUMP) -S $@ > $U/secclient.asm
+
+$U/_secserver: $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(OBJDUMP) -S $@ > $U/secserver.asm
+
+$U/_sectest: $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(OBJDUMP) -S $@ > $U/sectest.asm
 
 tests/test1: $U/_test1
 	ln -sf ../user/_test1 $@

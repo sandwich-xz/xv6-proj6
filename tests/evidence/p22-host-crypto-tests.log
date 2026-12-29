@@ -1,0 +1,60 @@
+ok   SM3("")
+ok   SM3("abc")
+ok   SM3("abcd"*16)
+ok   SM3("a"*64)
+ok   SM3 streaming == one-shot
+ok   HMAC-SM3(key, fox)
+ok   HMAC-SM3(long key)
+ok   HMAC-SM3 streaming == one-shot
+ok   HKDF-SM3 extract
+ok   HKDF-SM3 expand
+ok   SM4 block vector
+ok   SM4 decrypt roundtrip
+ok   SM4 1,000,000 iterations
+ok   RFC8998 SM4-GCM encrypt
+ok   RFC8998 SM4-GCM ciphertext
+ok   RFC8998 SM4-GCM tag
+ok   RFC8998 SM4-GCM decrypt
+ok   SM4-GCM rejects wrong tag
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM edge encrypt ok
+ok   SM4-GCM edge ciphertext
+ok   SM4-GCM edge tag
+ok   SM4-GCM edge decrypt
+ok   SM4-GCM rejects tampered ciphertext
+ok   SM4-GCM rejects tampered AAD
+ok   SM4-GCM rejects wrong nonce
+ok   SM4-GCM rejects wrong key
+ok   record seal len = 4+19+16
+ok   record open roundtrip
+ok   record rejects replay
+ok   record rejects tampered ciphertext
+ok   record seq not consumed on auth failure
+ok   record rejects truncated record
+ok   close_notify seal
+ok   close_notify open
+ok   record rejects oversize plaintext
+ok   record max-size roundtrip
+ok   handshake + data + close_notify (socketpair)
+ok   handshake rejects wrong PSK (both sides)
+
+host_test: 58/58 checks passed

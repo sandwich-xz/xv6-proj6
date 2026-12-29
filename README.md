@@ -11,12 +11,16 @@
 ## 这是什么
 
 在 2026 北航扩展版 xv6（已含 VFS 与 HAL，支持 xv6fs/ext2/fat32、RISC-V/LoongArch）之上，
-增加两件事：
+增加三件事：
 
 1. **网络**：virtio-net 驱动（RISC-V 用 virtio-mmio）、ARP / IPv4 / ICMP / UDP / TCP、
    socket 系统调用（socket/bind/sendto/recvfrom/connect/listen/accept），支持环回。
 2. **动态链接**：`mmap` 系统调用、`exec` 的 `PT_INTERP` 与 auxv、用户态 `ld.so`
    （按 `DT_NEEDED` 加载共享库、RELATIVE 重定位、JUMP_SLOT 符号解析）。
+3. **国密安全通道（P22，M1）**：用户态 `libsec` 实现 SM3 / HMAC-SM3 / HKDF-SM3、
+   SM4 与 SM4-GCM，提供 PSK 双向握手、记录层与 `secclient` / `secserver`；
+   内核侧补 ChaCha20 DRBG 支撑 `/dev/urandom`、Linux `getrandom` 与 TCP 初始序号。
+   （SM2 握手在前向规划 M2 中，当前未实现；详见 `docs/proj6/P22-国密安全通道与随机数加固.md`。）
 
 ## 快速上手
 
@@ -34,6 +38,8 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `dynhello` | PT_INTERP + ld.so 动态链接，调用库函数 |
 | `udptest` | UDP socket 环回收发 |
 | `tcptest` | TCP 三次握手 + 双向收发 |
+| `sectest` | 国密安全通道自测：urandom、PSK 握手/数据/close_notify、错误 PSK 拒绝 |
+| `secserver &` 然后 `secclient` | 真实 TCP 上的 SM4-GCM 回显演示（PSK/SM3 派生密钥） |
 
 开机自检会自动完成：ARP 请求 → 收到网关应答 → ping 网关（打印 RTT）。
 
@@ -48,8 +54,11 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/kernel/exec.c`、`sysproc.c` | PT_INTERP / auxv / mmap |
 | `src/user/ldstub.c` | 用户态动态链接器（构建为 `/ld.so`） |
 | `src/user/{dltest,dynhello,udptest,tcptest}.c` | 自测程序 |
+| `src/user/libsec/` | 国密算法库（SM3/SM4/SM4-GCM/HMAC/HKDF）与 PSK 握手、记录层 |
+| `src/user/{secclient,secserver,sectest}.c` | 安全通道客户端/服务端/自测程序 |
+| `src/kernel/rng.c` | 内核 ChaCha20 DRBG（`/dev/urandom`、`getrandom`、TCP ISS） |
 
-## 当前状态（2026-12-26 更新）
+## 当前状态（2026-12-29 更新）
 
 | 项 | 状态 |
 | --- | --- |
@@ -68,12 +77,14 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
 | lmbench-musl（裁剪盘，双架构） | **整组跑完**（2026-12-26）：RISC-V/LoongArch 均 `group END`、`autorun: done ... timedout=0`；此前卡在 `latency measurements` 已修复（P16） |
+| 国密安全通道（P22 M1） | 宿主机自测 **58/58**；RISC-V 与 LoongArch 的 xv6 QEMU 中 `sectest` 均 **3/3 PASS**，`secserver`/`secclient` 回显与 close_notify 正常；`tcptest`/`udptest` 无回归。未重新跑完整官方盘/iperf 长测 |
+| 内核随机数（P22） | `/dev/urandom` 与 Linux `getrandom` 改走 ChaCha20 DRBG，TCP ISS 用 `rng_u32()`；QEMU 无 virtio-rng，当前为演示级熵源 |
 
 ## 合规
 
 - 许可证：沿用基线的 BSD-2-Clause（见 `src/LICENSE`）
 - 参考与第三方来源：xv6-riscv rev5、2026 北航扩展版、virtio 规范
-- AI 辅助：使用 DeepSeek Harness（0.3.0-rc.5，模型 deepseek-flash）等 AI 编程助手参与代码与文档草稿；工具、版本、用途、参与范围见 `docs/proj6/第三方来源与AI使用说明.md`（按 12-26 新章程，AI/人工比例须由队伍按实际填写）
+- AI 辅助：使用 DeepSeek Harness（0.3.0-rc.5，模型 deepseek-flash）等 AI 编程助手参与代码与文档草稿；工具、版本、用途、参与范围见 `docs/proj6/第三方来源与AI使用说明.md`（队伍确认：AI 代码生成/修改约 60%，人工修改、复核或重写约 40%）
 
 ## 文档索引
 
@@ -102,6 +113,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P19-LoongArch完整官方盘回归.md` | 2026-12-27 P19：LA 完整官方盘全 24 组（22 END，LTP×2 超时）；netperf-musl 5/5、netperf-glibc 3/5；证据 `p19-*` |
 | `docs/proj6/P20-最终RV完整盘与netperf资源问题.md` | 2026-12-27 P20：最终 RV 全盘（killed 修复后）22 END；netperf-glibc 3/5；iperf+netperf 裁剪盘复现 socket EPERM，疑似 socket/TCP 池耗尽；证据 `p20-*` |
 | `docs/proj6/P21-socket与TCP池耗尽修复.md` | 2026-12-27 P21：NSOCK/TCP_NTcb 64→256；RV/LA iperf+netperf 裁剪盘均 10/10；证据 `p21-*` |
+| `docs/proj6/P22-国密安全通道与随机数加固.md` | 2026-12-29 P22（M1）：SM3/SM4/SM4-GCM/HMAC/HKDF、PSK 握手与记录层、secclient/secserver/sectest；内核 ChaCha20 DRBG 与 TCP ISS 加固；证据 `p22-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |

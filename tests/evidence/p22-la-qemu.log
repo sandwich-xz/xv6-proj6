@@ -1,0 +1,29 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: starting sh
+$ sectest
+sectest: [0] /dev/urandom differs across reads OK
+sectest: [1] handshake/data/close_notify OK
+sectest: [2] wrong PSK rejected by both sides OK
+sectest: 3/3 PASS
+$ secserver &
+secserver: listening on$ port 8443
+ secclient
+secclient: handshake ok (PSK, SM4-GCM/SM3)
+secserver: handshake ok (PSK, SM4-GCM/SM3)
+secserver: got 24 bytes: hello from xv6 secclient
+secclient: got 30 bytes: pong: hello from xv6 secclient
+secclient: close_notify ok
+$ tcptest
+tcptest: server got 4 bytes [ping]
+tcptest: client got 4 bytes [pong]
+$ udptest
+udptest: recv 13 bytes from 10.0.2.15:7777 [hello-xv6-udp]
+$ qemu-system-loongarch64: terminating on signal 15 from pid 10812 (timeout)

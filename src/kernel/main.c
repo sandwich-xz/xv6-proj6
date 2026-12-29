@@ -31,6 +31,7 @@ main()
     hal_disk_init(); // emulated hard disk
     virtio_net_init();
     netinit();       // network device (proj6)
+    rng_init();      // kernel CSPRNG for urandom/getrandom/ISS
     userinit();      // first user process
 #ifdef ARCH_RISCV
     start_secondary_harts();

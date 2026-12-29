@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// secclient：通过 TCP 连接 secserver，完成 PSK 握手后用 SM4-GCM 记录层通信。
+// 用法：secclient [-k <64位十六进制PSK>]
+#include "kernel/types.h"
+#include "kernel/stat.h"
+#include "user/user.h"
+#include "libsec/sec.h"
+#include "sec_user.h"
+
+#define LOCAL_IP 0x0a00020f // 10.0.2.15
+#define SEC_PORT 8443
+
+static char buf[SEC_MAX_PLAIN + 1];
+
+int
+main(int argc, char **argv)
+{
+  uchar psk[SEC_PSK_LEN], rnd[SEC_RANDOM_LEN];
+  struct sec_io io;
+  struct sec_chan ch;
+  int fd, i, n, r;
+
+  for (i = 0; i < SEC_PSK_LEN; i++)
+    psk[i] = sec_demo_psk()[i];
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "-k") == 0 && i + 1 < argc) {
+      if (sec_parse_psk(argv[++i], psk) < 0) {
+        printf("secclient: bad PSK (need 64 hex chars)\n");
+        exit(1);
+      }
+    }
+  }
+
+  fd = socket(2, 1, 0); // AF_INET, SOCK_STREAM
+  if (fd < 0) {
+    printf("secclient: socket failed\n");
+    exit(1);
+  }
+  if (connect(fd, LOCAL_IP, SEC_PORT) < 0) {
+    printf("secclient: connect failed\n");
+    close(fd);
+    exit(1);
+  }
+  sec_io_from_fd(&io, fd);
+
+  if (sec_urandom(rnd, sizeof(rnd)) < 0) {
+    printf("secclient: urandom failed\n");
+    close(fd);
+    exit(1);
+  }
+  r = sec_handshake_client(&ch, &io, psk, rnd);
+  if (r != SEC_OK) {
+    printf("secclient: handshake failed (%d)\n", r);
+    close(fd);
+    exit(1);
+  }
+  printf("secclient: handshake ok (PSK, SM4-GCM/SM3)\n");
+
+  {
+    const char *msg = "hello from xv6 secclient";
+    r = sec_send(&ch, &io, (const uchar *)msg, strlen(msg));
+    if (r != SEC_OK) {
+      printf("secclient: send failed (%d)\n", r);
+      sec_destroy(&ch);
+      close(fd);
+      exit(1);
+    }
+  }
+
+  n = sec_recv(&ch, &io, (uchar *)buf, sizeof(buf) - 1);
+  if (n > 0) {
+    buf[n] = 0;
+    printf("secclient: got %d bytes: %s\n", n, buf);
+  } else {
+    printf("secclient: recv failed (%d)\n", n);
+    sec_destroy(&ch);
+    close(fd);
+    exit(1);
+  }
+
+  n = sec_recv(&ch, &io, (uchar *)buf, sizeof(buf) - 1);
+  if (n == 0)
+    printf("secclient: close_notify ok\n");
+  else
+    printf("secclient: missing close_notify (%d)\n", n);
+
+  sec_close(&ch, &io);
+  sec_destroy(&ch);
+  close(fd);
+  exit(0);
+}

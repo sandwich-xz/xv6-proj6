@@ -209,24 +209,24 @@ consoleinit(void)
 }
 
 // /dev/urandom 与 /dev/null：Linux 程序（iperf3 等）启动时要读随机数、写空设备。
-static uint urand_state = 0x9e3779b9;
-
+// 随机数由内核 CSPRNG（rng.c）提供；旧的固定种子 LCG 可预测，不能用于密码学。
 int
 urandomread(int user_dst, uint64 dst, int n)
 {
   uchar buf[64];
-  int tot = 0;
+  int tot = 0, m, i;
 
+  if (n < 0)
+    return -1;
   while (tot < n) {
-    int m = (n - tot) > (int)sizeof(buf) ? (int)sizeof(buf) : (n - tot);
-    for (int i = 0; i < m; i++) {
-      urand_state = urand_state * 1103515245 + 12345;
-      buf[i] = (urand_state >> 16) & 0xff;
-    }
+    m = (n - tot) > (int)sizeof(buf) ? (int)sizeof(buf) : (n - tot);
+    rng_bytes(buf, m);
     if (either_copyout(user_dst, dst + tot, (char *)buf, m) < 0)
       break;
     tot += m;
   }
+  for (i = 0; i < (int)sizeof(buf); i++)
+    buf[i] = 0;
   return tot;
 }
 

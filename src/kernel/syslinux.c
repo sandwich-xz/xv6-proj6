@@ -2191,10 +2191,22 @@ sys_linux(uint64 num)
   case L_umask:
     return 0;
   case L_getrandom: {
-    char r[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    int n = a2 > 8 ? 8 : (int)a2;
-    if (copyout(p->pagetable, a0, r, n) < 0)
+    uchar r[256];
+    int n = (int)a2;
+    if (n < 0)
       return -1;
+    if (n > (int)sizeof(r))
+      n = (int)sizeof(r);
+    if (n > 0) {
+      rng_bytes(r, n);
+      if (copyout(p->pagetable, a0, (char *)r, n) < 0) {
+        for (int i = 0; i < n; i++)
+          r[i] = 0;
+        return -1;
+      }
+    }
+    for (int i = 0; i < n; i++)
+      r[i] = 0;
     return n;
   }
   default:
