@@ -113,6 +113,7 @@ extern uint64 sys_accept(void);
 extern uint64 sys_mmap(void);
 extern uint64 sys_rdtime(void);
 extern uint64 sys_poweroff(void);
+extern uint64 sys_socksec(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -150,6 +151,7 @@ static uint64 (*syscalls[])(void) = {
 [SYS_mmap]    sys_mmap,
 [SYS_rdtime]  sys_rdtime,
 [SYS_poweroff] sys_poweroff,
+[SYS_socksec]  sys_socksec,
 };
 
 void

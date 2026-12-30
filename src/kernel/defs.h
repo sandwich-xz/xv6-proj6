@@ -282,3 +282,5 @@ void start_secondary_harts(void);
 void            rng_init(void);
 void            rng_bytes(void *, int);
 uint32          rng_u32(void);
+
+uint64          sys_socksec(void);

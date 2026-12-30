@@ -118,7 +118,7 @@ CF  (67B): client_sig(64)
 
 ## 5. 仍待完成 / 已知边界
 
-- 内核安全 socket（`SO_SECURE`/`AF_SECURE`，M3）尚未实现：当前 TCP 之上的
+- 内核安全 socket（P25 通过 `socksec` 系统调用实现，见 P25 文档）：在此之前 TCP 之上的
   国密通道由用户态 `libsec` 提供，需要程序选用的 `secclient`/`secserver`/`sectest`；
   普通 socket 与 iperf/netperf 仍是明文。
 - RNG 仍无 virtio-rng 熵源（QEMU 官方布局未提供设备），为演示级 ChaCha20 DRBG。

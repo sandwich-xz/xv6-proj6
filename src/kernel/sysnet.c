@@ -188,3 +188,25 @@ sys_accept(void)
   }
   return nfd;
 }
+
+// 安装内核记录层流量密钥（由用户在握手完成后调用）。
+// params(40B) = txkey[16] || rxkey[16] || txiv[4] || rxiv[4]
+uint64
+sys_socksec(void)
+{
+  int fd, len;
+  uint64 addr;
+  struct file *f;
+  uchar params[40];
+
+  argint(0, &fd);
+  argaddr(1, &addr);
+  argint(2, &len);
+  if (fd < 0 || fd >= NOFILE || (f = myproc()->ofile[fd]) == 0)
+    return -1;
+  if (f->type != FD_SOCK || len != (int)sizeof(params))
+    return -1;
+  if (copyin(myproc()->pagetable, (char *)params, addr, sizeof(params)) < 0)
+    return -1;
+  return sock_sec_enable(f->sock, params) < 0 ? -1 : 0;
+}

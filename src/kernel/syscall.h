@@ -34,3 +34,4 @@
 #define SYS_rdtime   32
 
 #define SYS_poweroff 33
+#define SYS_socksec 34

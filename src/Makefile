@@ -5,6 +5,7 @@ ARCH ?= riscv
 COMMON_OBJS = \
   $K/console.o \
   $K/rng.o \
+  $K/ksm4.o \
   $K/printf.o \
   $K/uart.o \
   $K/kalloc.o \
@@ -266,6 +267,7 @@ UPROGS=\
 	$U/_secserver\
 	$U/_sectest\
 	$U/_nettest2\
+	$U/_ksectest\
 
 ifeq ($(ARCH),riscv)
 # linuxhello.c contains raw RISC-V Linux syscall assembly.
@@ -327,6 +329,10 @@ $U/_secserver: $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
 $U/_sectest: $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
 	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
 	$(OBJDUMP) -S $@ > $U/sectest.asm
+
+$U/_ksectest: $U/ksectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/ksectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(OBJDUMP) -S $@ > $U/ksectest.asm
 
 tests/test1: $U/_test1
 	ln -sf ../user/_test1 $@

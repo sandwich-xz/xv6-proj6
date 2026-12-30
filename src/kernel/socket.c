@@ -13,9 +13,31 @@
 #include "net.h"
 #include "socket.h"
 #include "tcp.h"
+#include "ksm4.h"
 
 #define NSOCK 256
 #define SOCKQ 8
+
+// 内核安全 socket（socksec）：在 TCP 之上提供与用户态 libsec 兼容的
+// 记录层（SM4-GCM，记录头 type/version/len + ciphertext + tag，nonce=iv||seq）。
+// 密钥由用户在完成 SM2/PSK 握手后通过 socksec 系统调用装入。
+#define KSEC_MAX_PLAIN 1024
+#define KSEC_MAX_REC (4 + KSEC_MAX_PLAIN + 16)
+#define KSEC_TX_CHUNK 960 // 4+960+16=980 <= TCP_MSS(1000)，单段可发完整记录
+
+struct socksec {
+  uchar txkey[16];
+  uchar rxkey[16];
+  uchar txiv[4];
+  uchar rxiv[4];
+  uint64 txseq;
+  uint64 rxseq;
+  int rxlen;
+  int rx_plain;
+  int peer_closed;
+  uchar rxbuf[KSEC_MAX_REC];
+  uchar txbuf[KSEC_MAX_REC];
+};
 
 struct mbuf {
   struct mbuf *next;
@@ -38,6 +60,7 @@ struct sock {
   uint rip;   // UDP 对端地址
   ushort rport; // UDP 对端端口
   uint64 seq;   // allocation order, for choosing the newest UDP listener
+  struct socksec *sec; // 非 0 表示 TCP 记录层加密已启用
 };
 
 static struct sock socks[NSOCK];
@@ -48,6 +71,162 @@ int tcp_writable(struct tcb *t);
 int tcp_port_used(ushort port);
 ushort tcp_peer_port(struct tcb *t);
 uint tcp_peer_ip(struct tcb *t);
+
+static void
+ksec_put64(uchar *p, uint64 v)
+{
+  net_put32(p, (uint32)(v >> 32));
+  net_put32(p + 4, (uint32)v);
+}
+
+int
+sock_sec_enable(struct sock *s, const uchar *params)
+{
+  struct socksec *k;
+
+  if (s == 0 || params == 0 || s->proto != 1 || s->tcb == 0)
+    return -1;
+  if (sizeof(struct socksec) > PGSIZE)
+    return -1;
+  k = (struct socksec *)kalloc();
+  if (k == 0)
+    return -1;
+  memset(k, 0, sizeof(*k));
+  acquire(&s->lock);
+  if (s->sec != 0) {
+    release(&s->lock);
+    kfree(k);
+    return -1;
+  }
+  memmove(k->txkey, params, 16);
+  memmove(k->rxkey, params + 16, 16);
+  memmove(k->txiv, params + 32, 4);
+  memmove(k->rxiv, params + 36, 4);
+  s->sec = k;
+  release(&s->lock);
+  return 0;
+}
+
+static int
+sock_sec_write(struct sock *s, uint64 addr, int n, int nonblock)
+{
+  struct socksec *k = s->sec;
+  uchar nonce[12];
+  uint off = 0, chunk;
+  int r;
+
+  if (k == 0 || n <= 0)
+    return -1;
+  while (off < (uint)n) {
+    chunk = (uint)n - off;
+    if (chunk > KSEC_TX_CHUNK)
+      chunk = KSEC_TX_CHUNK;
+    if (copyin(myproc()->pagetable, (char *)(k->txbuf + 4), addr + off,
+               chunk) < 0)
+      return off > 0 ? (int)off : -1;
+    k->txbuf[0] = 1; // APP
+    k->txbuf[1] = 1; // version
+    net_put16(k->txbuf + 2, chunk);
+    memmove(nonce, k->txiv, 4);
+    ksec_put64(nonce + 4, k->txseq);
+    sm4_gcm_encrypt(k->txkey, nonce, k->txbuf, 4, k->txbuf + 4, chunk,
+                    k->txbuf + 4, k->txbuf + 4 + chunk);
+    r = tcp_send(s->tcb, k->txbuf, 4 + chunk + 16, nonblock);
+    if (r < 0)
+      return off > 0 ? (int)off : r;
+    if (r != (int)(4 + chunk + 16))
+      return -1;
+    k->txseq++;
+    off += chunk;
+    if (nonblock)
+      break;
+  }
+  return (int)off;
+}
+
+static int
+sock_sec_read(struct sock *s, uint64 addr, int n, int nonblock)
+{
+  struct socksec *k = s->sec;
+  uchar nonce[12];
+  uchar type;
+  int m, r, need, len;
+
+  if (k == 0 || n <= 0)
+    return -1;
+  for (;;) {
+    if (k->rx_plain && k->rxlen > 0) {
+      m = k->rxlen < n ? k->rxlen : n;
+      if (copyout(myproc()->pagetable, addr, (char *)k->rxbuf, m) < 0)
+        return -1;
+      k->rxlen -= m;
+      if (k->rxlen > 0)
+        memmove(k->rxbuf, k->rxbuf + m, k->rxlen);
+      else
+        k->rx_plain = 0;
+      return m;
+    }
+    if (k->rx_plain && k->rxlen == 0)
+      k->rx_plain = 0;
+    if (k->peer_closed)
+      return 0;
+
+    if (k->rxlen < 4) {
+      need = 4;
+    } else {
+      if (k->rxbuf[1] != 1)
+        return -1;
+      type = k->rxbuf[0];
+      if (type != 1 && type != 2)
+        return -1;
+      len = net_be16(k->rxbuf + 2);
+      if (len > KSEC_MAX_PLAIN)
+        return -1;
+      need = 4 + len + 16;
+    }
+    r = tcp_recv(s->tcb, k->rxbuf + k->rxlen, need - k->rxlen, nonblock);
+    if (r < 0)
+      return r;
+    if (r == 0) {
+      if (k->rxlen == 0) {
+        k->peer_closed = 1;
+        return 0;
+      }
+      return -1;
+    }
+    k->rxlen += r;
+    if (k->rxlen < 4)
+      continue;
+    if (k->rxbuf[1] != 1)
+      return -1;
+    type = k->rxbuf[0];
+    if (type != 1 && type != 2)
+      return -1;
+    len = net_be16(k->rxbuf + 2);
+    if (len > KSEC_MAX_PLAIN)
+      return -1;
+    need = 4 + len + 16;
+    if (k->rxlen < need)
+      continue;
+
+    memmove(nonce, k->rxiv, 4);
+    ksec_put64(nonce + 4, k->rxseq);
+    if (sm4_gcm_decrypt(k->rxkey, nonce, k->rxbuf, 4, k->rxbuf + 4, len,
+                        k->rxbuf + 4 + len, k->rxbuf + 4) != 0)
+      return -1;
+    k->rxseq++;
+    k->rxlen = 0;
+    if (type == 2) {
+      if (len != 0)
+        return -1;
+      k->peer_closed = 1;
+      return 0;
+    }
+    k->rxlen = len;
+    memmove(k->rxbuf, k->rxbuf + 4, len);
+    k->rx_plain = 1;
+  }
+}
 
 static void
 sock_reset(struct sock *s)
@@ -61,6 +240,7 @@ sock_reset(struct sock *s)
   s->tcb = 0;
   s->rip = 0;
   s->rport = 0;
+  s->sec = 0;
 }
 
 struct sock *
@@ -105,6 +285,10 @@ sock_free(struct sock *s)
     tcp_orphan(s->tcb);
     tcp_free_if_closed(s->tcb);
     s->tcb = 0;
+  }
+  if (s->sec) {
+    kfree(s->sec);
+    s->sec = 0;
   }
   s->used = 0;
   release(&s->lock);
@@ -344,6 +528,8 @@ sock_read(struct sock *s, uint64 addr, int n, int nonblock)
 
   if (s == 0 || n <= 0)
     return -1;
+  if (s->proto == 1 && s->sec != 0)
+    return sock_sec_read(s, addr, n, nonblock);
   if (n > IP_REASM_MAX)
     n = IP_REASM_MAX; // stream reads may return short; callers loop
   kbuf = kalloc();
@@ -396,6 +582,8 @@ sock_write(struct sock *s, uint64 addr, int n, int nonblock)
     return -1;
   if (s->proto != 1 && n > UDP_MAX_PAYLOAD)
     return -1;
+  if (s->proto == 1 && s->sec != 0)
+    return sock_sec_write(s, addr, n, nonblock);
   kbuf = kalloc();
   if (kbuf == 0)
     return -1;

@@ -60,3 +60,4 @@ entry("accept");
 entry("mmap");
 entry("rdtime");
 entry("poweroff");
+entry("socksec");

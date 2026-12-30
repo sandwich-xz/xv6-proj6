@@ -24,5 +24,6 @@ int sock_listen(struct sock *s);
 struct sock *sock_accept(struct sock *s);
 int sock_read(struct sock *s, uint64 addr, int n, int nonblock);
 int sock_write(struct sock *s, uint64 addr, int n, int nonblock);
+int sock_sec_enable(struct sock *s, const uchar *params);
 
 #endif

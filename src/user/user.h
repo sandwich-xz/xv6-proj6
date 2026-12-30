@@ -61,3 +61,4 @@ int listen(int);
 int accept(int);
 uint64 mmap(uint64, int);
 uint64 rdtime(void);
+int socksec(int, void*, int);
