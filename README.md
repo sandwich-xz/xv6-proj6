@@ -28,6 +28,9 @@
 cd src
 make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- kernel/kernel fs.img
 make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
+# LoongArch（不再需要 riscv64-linux-gnu-gcc）
+make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
+# 或根目录 make all 一次生成 kernel-rv / kernel-la / disk.img / disk-la.img
 ```
 
 启动后可直接运行以下自测程序：
@@ -40,6 +43,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `tcptest` | TCP 三次握手 + 双向收发 |
 | `sectest` | 国密安全通道自测：urandom、PSK 握手/数据/close_notify、错误 PSK 拒绝 |
 | `secserver &` 然后 `secclient` | 真实 TCP 上的 SM4-GCM 回显演示（PSK/SM3 派生密钥） |
+| `nettest2` | P23 传输层自测：同端口连续两轮 TCP、EOF(0)、UDP 1472B、冷 ARP 阻塞；`nettest2 udpecho` 供宿主机大 UDP 回显测试 |
 
 开机自检会自动完成：ARP 请求 → 收到网关应答 → ping 网关（打印 RTT）。
 
@@ -58,7 +62,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `src/user/{secclient,secserver,sectest}.c` | 安全通道客户端/服务端/自测程序 |
 | `src/kernel/rng.c` | 内核 ChaCha20 DRBG（`/dev/urandom`、`getrandom`、TCP ISS） |
 
-## 当前状态（2026-12-29 更新）
+## 当前状态（2026-12-30 更新）
 
 | 项 | 状态 |
 | --- | --- |
@@ -79,6 +83,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | lmbench-musl（裁剪盘，双架构） | **整组跑完**（2026-12-26）：RISC-V/LoongArch 均 `group END`、`autorun: done ... timedout=0`；此前卡在 `latency measurements` 已修复（P16） |
 | 国密安全通道（P22 M1） | 宿主机自测 **58/58**；RISC-V 与 LoongArch 的 xv6 QEMU 中 `sectest` 均 **3/3 PASS**，`secserver`/`secclient` 回显与 close_notify 正常；`tcptest`/`udptest` 无回归。未重新跑完整官方盘/iperf 长测 |
 | 内核随机数（P22） | `/dev/urandom` 与 Linux `getrandom` 改走 ChaCha20 DRBG，TCP ISS 用 `rng_u32()`；QEMU 无 virtio-rng，当前为演示级熵源 |
+| 传输层 P23 修复 | FIN/EOF/accept-state/SIGCHLD 修正；TCB 回收与同端口二次 bind；帧长 1458→1472；冷 ARP 待发队列；LoongArch 构建不再依赖 riscv64 工具链。`nettest2` 双架构 4/4、`tcptest` 连续两次通过、宿主机 UDP 1458/1459/1472 回显 3/3；官方裁剪盘 iperf+netperf 双架构 22/22 success。仍不支持 IP 分片（UDP >1472） |
 
 ## 合规
 
@@ -114,6 +119,7 @@ make ARCH=riscv TOOLPREFIX=riscv64-linux-gnu- qemu
 | `docs/proj6/P20-最终RV完整盘与netperf资源问题.md` | 2026-12-27 P20：最终 RV 全盘（killed 修复后）22 END；netperf-glibc 3/5；iperf+netperf 裁剪盘复现 socket EPERM，疑似 socket/TCP 池耗尽；证据 `p20-*` |
 | `docs/proj6/P21-socket与TCP池耗尽修复.md` | 2026-12-27 P21：NSOCK/TCP_NTcb 64→256；RV/LA iperf+netperf 裁剪盘均 10/10；证据 `p21-*` |
 | `docs/proj6/P22-国密安全通道与随机数加固.md` | 2026-12-29 P22（M1）：SM3/SM4/SM4-GCM/HMAC/HKDF、PSK 握手与记录层、secclient/secserver/sectest；内核 ChaCha20 DRBG 与 TCP ISS 加固；证据 `p22-*` |
+| `docs/proj6/P23-传输层修复与冷ARP大UDP.md` | 2026-12-30 P23：FIN/EOF 与 accept 状态、SIGCHLD 不再打断阻塞 I/O、TCB/端口回收与二次 bind、virtio 帧长 1458→1472、冷 ARP 待发队列、LoongArch 构建解耦；证据 `p23-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |

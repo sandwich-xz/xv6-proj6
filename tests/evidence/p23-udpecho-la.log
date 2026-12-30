@@ -1,0 +1,20 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: starting sh
+$ nettest2 udpecho
+udpecho: ready on 7777
+udpecho: got 1458 bytes
+udpecho: echo 1458 -> 0
+udpecho: got 1459 bytes
+udpecho: echo 1459 -> 0
+udpecho: got 1472 bytes
+udpecho: echo 1472 -> 0
+udpecho: done 3 packets
+$ qemu-system-loongarch64: terminating on signal 15 from pid 30927 (timeout)

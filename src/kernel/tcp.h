@@ -12,6 +12,7 @@ struct tcb;
 struct tcb *tcp_alloc(void);
 void tcp_free(struct tcb *t);
 void tcp_orphan(struct tcb *t);
+void tcp_free_if_closed(struct tcb *t);
 int tcp_bind(struct tcb *t, ushort port, int reuse);
 int tcp_listen(struct tcb *t);
 int tcp_connect(struct tcb *t, uint ip, ushort port);

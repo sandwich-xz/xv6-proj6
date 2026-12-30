@@ -1,0 +1,368 @@
+
+xv6 kernel is booting
+
+net: virt0 mac 52:54:00:12:34:57 ip 10.0.2.15
+hart 1 starting
+hart 2 starting
+net: first frame 64 bytes
+arp: 10.0.2.2 is-at 52:55:0a:00:02:02
+ping: 10.0.2.2 seq=1 ok
+init: mounted ext4 at /mnt
+autorun: scanning /mnt/musl
+autorun: discovered 2 scripts in /mnt/musl
+autorun: running iperf_testcode
+#### OS COMP TEST GROUP START iperf-musl ####
+====== iperf BASIC_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32769 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-2.00   sec  37.7 MBytes   158 Mbits/sec  27047  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec  37.7 MBytes   158 Mbits/sec  0.000 ms  0/27047 (0%)  sender
+[  5]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  25465/25617 (99%)  receiver
+
+iperf Done.
+====== iperf BASIC_UDP end: success ======
+
+====== iperf BASIC_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf BASIC_TCP end: success ======
+
+====== iperf PARALLEL_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32771 connected to 127.0.0.1 port 5001
+[  7] local 127.0.0.1 port 32772 connected to 127.0.0.1 port 5001
+[  9] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[ 11] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[ 13] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  5]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  8717  
+[  7]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  8717  
+[  9]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  8717  
+[ 11]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  8717  
+[ 13]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  8717  
+[SUM]   0.00-2.00   sec  60.7 MBytes   255 Mbits/sec  43585  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  0.000 ms  0/8717 (0%)  sender
+[  5]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.004 ms  8117/8269 (98%)  receiver
+[  7]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  0.000 ms  0/8717 (0%)  sender
+[  7]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  8117/8269 (98%)  receiver
+[  9]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  0.000 ms  0/8717 (0%)  sender
+[  9]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  8117/8269 (98%)  receiver
+[ 11]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  0.000 ms  0/8717 (0%)  sender
+[ 11]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  1.090 ms  8117/8269 (98%)  receiver
+[ 13]   0.00-2.00   sec  12.1 MBytes  50.9 Mbits/sec  0.000 ms  0/8717 (0%)  sender
+[ 13]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  8117/8269 (98%)  receiver
+[SUM]   0.00-2.00   sec  60.7 MBytes   255 Mbits/sec  0.000 ms  0/43585 (0%)  sender
+[SUM]   0.00-2.10   sec  1.06 MBytes  4.23 Mbits/sec  0.219 ms  40585/41345 (93%)  receiver
+
+iperf Done.
+====== iperf PARALLEL_UDP end: success ======
+
+====== iperf PARALLEL_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  5] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[  7] local 127.0.0.1 port 32771 connected to 127.0.0.1 port 5001
+[  9] local 127.0.0.1 port 32772 connected to 127.0.0.1 port 5001
+[ 11] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[ 13] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[  7]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[  9]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[ 11]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[ 13]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[SUM]   0.00-2.00   sec  43.9 KBytes   180 Kbits/sec    0             
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[  7]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  7]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[  9]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  9]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[ 11]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[ 11]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[ 13]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[ 13]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[SUM]   0.00-2.00   sec  43.9 KBytes   180 Kbits/sec    0             sender
+[SUM]   0.00-2.00   sec  39.1 KBytes   160 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf PARALLEL_TCP end: success ======
+
+====== iperf REVERSE_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  5] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec   208 KBytes   853 Kbits/sec  7.302 ms  24279/24425 (99%)  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  5]   0.00-2.00   sec  35.9 MBytes   150 Mbits/sec  0.000 ms  0/25770 (0%)  sender
+[  5]   0.00-2.00   sec   208 KBytes   853 Kbits/sec  7.302 ms  24279/24425 (99%)  receiver
+
+iperf Done.
+====== iperf REVERSE_UDP end: success ======
+
+====== iperf REVERSE_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  5] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec                  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-2.00   sec  9.77 KBytes  40.0 Kbits/sec    0             sender
+[  5]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf REVERSE_TCP end: success ======
+
+#### OS COMP TEST GROUP END iperf-musl ####
+autorun: done iperf_testcode timedout=0 status=0
+autorun: running netperf_testco
+#### OS COMP TEST GROUP START netperf-musl ####
+=====S=t anrettipnegr fn eUtDsPe_rSvTeRrE AwMi tbhe ghions =t= ='=1=27=.
+0.0.1' port '12865' and family AF_UNSPEC
+MIGRATED UDP STREAM TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 (127.0.0) port 0 AF_INET
+Socket  Message  Elapsed      Messages                
+Size    Size     Time         Okay Errors   Throughput
+bytes   bytes    secs            #      #   10^6bits/sec
+
+ 65536    1000   1.00        48333      0     386.66
+ 65536           1.00           80              0.64
+
+====== netperf UDP_STREAM end: success ======
+====== netperf TCP_STREAM begin ======
+MIGRATED TCP STREAM TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 (127.0.0) port 0 AF_INET
+Recv   Send    Send                          
+Socket Socket  Message  Elapsed              
+Size   Size    Size     Time     Throughput  
+bytes  bytes   bytes    secs.    10^6bits/sec  
+
+ 65536  65536   1000    1.20        0.03   
+====== netperf TCP_STREAM end: success ======
+====== netperf UDP_RR begin ======
+MIGRATED UDP REQUEST/RESPONSE TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 (127.0.0) port 0 AF_INET : first burst 0
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00     4969.00   
+65536  65536 
+====== netperf UDP_RR end: success ======
+====== netperf TCP_RR begin ======
+MIGRATED TCP REQUEST/RESPONSE TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 (127.0.0) port 0 AF_INET : first burst 0
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00     3263.00   
+65536  65536 
+====== netperf TCP_RR end: success ======
+====== netperf TCP_CRR begin ======
+MIGRATED TCP Connect/Request/Response TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 (127.0.0) port 0 AF_INET
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00       10.00   
+65536  65536 
+====== netperf TCP_CRR end: success ======
+#### OS COMP TEST GROUP END netperf-musl ####
+autorun: done netperf_testco timedout=0 status=0
+autorun: scanning /mnt/glibc
+autorun: discovered 2 scripts in /mnt/glibc
+autorun: running iperf_testcode
+#### OS COMP TEST GROUP START iperf-glibc ####
+====== iperf BASIC_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  6] local 127.0.0.1 port 32769 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  6]   0.00-2.00   sec  35.0 MBytes   147 Mbits/sec  25134  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  6]   0.00-2.00   sec  35.0 MBytes   147 Mbits/sec  0.000 ms  0/25134 (0%)  sender
+[  6]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.028 ms  23673/23825 (99%)  receiver
+
+iperf Done.
+====== iperf BASIC_UDP end: success ======
+
+====== iperf BASIC_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  6] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  6]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf BASIC_TCP end: success ======
+
+====== iperf PARALLEL_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  6] local 127.0.0.1 port 32771 connected to 127.0.0.1 port 5001
+[  8] local 127.0.0.1 port 32772 connected to 127.0.0.1 port 5001
+[ 10] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[ 12] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[ 14] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Total Datagrams
+[  6]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  8233  
+[  8]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  8233  
+[ 10]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  8233  
+[ 12]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  8233  
+[ 14]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  8233  
+[SUM]   0.00-2.00   sec  57.3 MBytes   240 Mbits/sec  41165  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  6]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  0.000 ms  0/8233 (0%)  sender
+[  6]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  7644/7796 (98%)  receiver
+[  8]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  0.000 ms  0/8233 (0%)  sender
+[  8]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.133 ms  7644/7796 (98%)  receiver
+[ 10]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  0.000 ms  0/8233 (0%)  sender
+[ 10]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  7644/7796 (98%)  receiver
+[ 12]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  0.000 ms  0/8233 (0%)  sender
+[ 12]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.000 ms  7644/7796 (98%)  receiver
+[ 14]   0.00-2.00   sec  11.5 MBytes  48.1 Mbits/sec  0.000 ms  0/8233 (0%)  sender
+[ 14]   0.00-2.10   sec   217 KBytes   845 Kbits/sec  0.382 ms  7644/7796 (98%)  receiver
+[SUM]   0.00-2.00   sec  57.3 MBytes   240 Mbits/sec  0.000 ms  0/41165 (0%)  sender
+[SUM]   0.00-2.10   sec  1.06 MBytes  4.23 Mbits/sec  0.103 ms  38220/38980 (93%)  receiver
+
+iperf Done.
+====== iperf PARALLEL_UDP end: success ======
+
+====== iperf PARALLEL_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+[  6] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[  8] local 127.0.0.1 port 32771 connected to 127.0.0.1 port 5001
+[ 10] local 127.0.0.1 port 32772 connected to 127.0.0.1 port 5001
+[ 12] local 127.0.0.1 port 32773 connected to 127.0.0.1 port 5001
+[ 14] local 127.0.0.1 port 32774 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[  8]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[ 10]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[ 12]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[ 14]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0   0.00 Bytes       
+[SUM]   0.00-2.00   sec  43.9 KBytes   180 Kbits/sec    0             
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  6]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[  8]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[  8]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[ 10]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[ 10]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[ 12]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[ 12]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[ 14]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec    0             sender
+[ 14]   0.00-2.00   sec  7.81 KBytes  32.0 Kbits/sec                  receiver
+[SUM]   0.00-2.00   sec  43.9 KBytes   180 Kbits/sec    0             sender
+[SUM]   0.00-2.00   sec  39.1 KBytes   160 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf PARALLEL_TCP end: success ======
+
+====== iperf REVERSE_UDP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  6] local 127.0.0.1 port 32775 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  6]   0.00-2.00   sec   208 KBytes   853 Kbits/sec  0.958 ms  24022/24168 (99%)  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams
+[  6]   0.00-2.00   sec  35.5 MBytes   149 Mbits/sec  0.000 ms  0/25521 (0%)  sender
+[  6]   0.00-2.00   sec   208 KBytes   853 Kbits/sec  0.958 ms  24022/24168 (99%)  receiver
+
+iperf Done.
+====== iperf REVERSE_UDP end: success ======
+
+====== iperf REVERSE_TCP begin ======
+Connecting to host 127.0.0.1, port 5001
+Reverse mode, remote host 127.0.0.1 is sending
+[  6] local 127.0.0.1 port 32770 connected to 127.0.0.1 port 5001
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec                  
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  6]   0.00-2.00   sec  9.77 KBytes  40.0 Kbits/sec    0             sender
+[  6]   0.00-2.00   sec  8.79 KBytes  36.0 Kbits/sec                  receiver
+
+iperf Done.
+====== iperf REVERSE_TCP end: success ======
+
+#### OS COMP TEST GROUP END iperf-glibc ####
+autorun: done iperf_testcode timedout=0 status=0
+autorun: running netperf_testco
+#### OS COMP TEST GROUP START netperf-glibc ####
+====== netperf UDP_STREAM begin ======
+Starting netserver with host '127.0.0.1' port '12865' and family AF_UNSPEC
+MIGRATED UDP STREAM TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 () port 0 AF_INET
+Socket  Message  Elapsed      Messages                
+Size    Size     Time         Okay Errors   Throughput
+bytes   bytes    secs            #      #   10^6bits/sec
+
+ 65536    1000   1.00        53318      0     426.54
+ 65536           1.00           80              0.64
+
+====== netperf UDP_STREAM end: success ======
+====== netperf TCP_STREAM begin ======
+MIGRATED TCP STREAM TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 () port 0 AF_INET
+Recv   Send    Send                          
+Socket Socket  Message  Elapsed              
+Size   Size    Size     Time     Throughput  
+bytes  bytes   bytes    secs.    10^6bits/sec  
+
+ 65536  65536   1000    1.20        0.03   
+====== netperf TCP_STREAM end: success ======
+====== netperf UDP_RR begin ======
+MIGRATED UDP REQUEST/RESPONSE TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 () port 0 AF_INET : first burst 0
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00     5315.00   
+65536  65536 
+====== netperf UDP_RR end: success ======
+====== netperf TCP_RR begin ======
+MIGRATED TCP REQUEST/RESPONSE TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 () port 0 AF_INET : first burst 0
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00     3370.00   
+65536  65536 
+====== netperf TCP_RR end: success ======
+====== netperf TCP_CRR begin ======
+MIGRATED TCP Connect/Request/Response TEST from 0.0.0.0 (0.0.0.0) port 0 AF_INET to 127.0.0.1 () port 0 AF_INET
+Local /Remote
+Socket Size   Request  Resp.   Elapsed  Trans.
+Send   Recv   Size     Size    Time     Rate         
+bytes  Bytes  bytes    bytes   secs.    per sec   
+
+65536  65536  64       64      1.00       10.00   
+65536  65536 
+====== netperf TCP_CRR end: success ======
+#### OS COMP TEST GROUP END netperf-glibc ####
+autorun: done netperf_testco timedout=0 status=0
+autorun: scanning /mnt
+autorun: all test scripts finished

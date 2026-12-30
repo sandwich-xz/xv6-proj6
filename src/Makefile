@@ -265,6 +265,7 @@ UPROGS=\
 	$U/_secclient\
 	$U/_secserver\
 	$U/_sectest\
+	$U/_nettest2\
 
 ifeq ($(ARCH),riscv)
 # linuxhello.c contains raw RISC-V Linux syscall assembly.
@@ -278,15 +279,25 @@ SHTEST ?= ../tests/shtest.sh
 EXT2_BLOCKS = 8192
 FAT32IMG = fat32.img
 
-$(EXT2IMG): hello.c user/static-hello-linux user/asm-hello-linux $K/param.h
+# 这两个 Linux ABI 测试二进制是 RISC-V 程序，且用硬编码的 riscv64 交叉编译器
+# 生成；LoongArch 构建不应因此依赖 riscv64-linux-gnu-gcc。
+ifeq ($(ARCH),riscv)
+EXT2_LINUX_DEPS = user/static-hello-linux user/asm-hello-linux
+else
+EXT2_LINUX_DEPS =
+endif
+
+$(EXT2IMG): hello.c $(EXT2_LINUX_DEPS) $K/param.h
 	@command -v mkfs.ext2 >/dev/null || { echo "missing mkfs.ext2 (install e2fsprogs)"; exit 1; }
 	@command -v debugfs >/dev/null || { echo "missing debugfs (install e2fsprogs)"; exit 1; }
 	rm -f $(EXT2IMG)
 	dd if=/dev/zero of=$(EXT2IMG) bs=1024 count=$(EXT2_BLOCKS)
 	mkfs.ext2 -F -q -b 1024 -I 128 -m 0 $(EXT2IMG)
 	debugfs -w -R "write hello.c hello.c" $(EXT2IMG)
+ifeq ($(ARCH),riscv)
 	debugfs -w -R "write user/static-hello-linux hello" $(EXT2IMG)
 	debugfs -w -R "write user/asm-hello-linux asmhello" $(EXT2IMG)
+endif
 	debugfs -w -R "write hello.c verylongfilename.txt" $(EXT2IMG)
 	@if [ -x "$(BB)" ]; then debugfs -w -R "write $(BB) busybox" $(EXT2IMG); fi
 	@if [ -f "$(SHTEST)" ]; then debugfs -w -R "write $(SHTEST) t1.sh" $(EXT2IMG); fi
@@ -395,6 +406,7 @@ check-qemu-version:
 
 # Linux ABI 测试程序：用宿主交叉 gcc 静态编译，不链接 xv6 libc
 
+ifeq ($(ARCH),riscv)
 # Linux 静态二进制（556KB，放不进 xv6fs，写进 ext2 分区）
 user/static-hello-linux: user/statichello.c
 	riscv64-linux-gnu-gcc -static -no-pie -O1 -o $@ $<
@@ -402,3 +414,4 @@ user/static-hello-linux: user/statichello.c
 # 纯汇编 Linux 二进制（不依赖 libc），用于隔离内核 ABI 与 glibc 启动假设
 user/asm-hello-linux: user/asmhello.S
 	riscv64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,-e,_start -o $@ $<
+endif

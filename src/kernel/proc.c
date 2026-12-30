@@ -993,5 +993,17 @@ int
 sigpending(void)
 {
   struct proc *p = myproc();
-  return p && p->sig_pending;
+
+  if (p == 0 || p->sig_pending == 0)
+    return 0;
+  // 只有安装了用户处理函数（handler > 1）的信号才应打断阻塞 I/O。
+  // SIGCHLD 默认忽略，若只留下 pending 位就让 read/connect 返回 -EINTR，
+  // 父进程会把子进程退出误判成网络错误/没有 EOF。
+  if ((p->sig_pending & 1) && p->sigalrm_handler > 1)
+    return 1;
+  if ((p->sig_pending & 2) && p->sigusr1_handler > 1)
+    return 1;
+  if ((p->sig_pending & 4) && p->sigchld_handler > 1)
+    return 1;
+  return 0;
 }

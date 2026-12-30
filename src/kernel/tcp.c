@@ -37,6 +37,9 @@
 
 #define REXMIT_TICKS 10
 #define MAX_TRIES 6
+// TIME_WAIT 回收时间（tick 约 100ms）：RTT 极小、无 TIME_WAIT 重传需求的最小栈用
+// 较短窗口，避免关闭后的连接 TCB 永久占住端口。
+#define TCP_TIME_WAIT_TICKS 20
 
 extern uint ticks;
 extern struct spinlock net_tcptx_lock;
@@ -66,6 +69,8 @@ struct tcb {
   int tx_time;
   int tx_tries;
   int fin_pending; // close() 等最后一个数据段 ACK 后再发送 FIN
+  uint tw_time;    // 进入 TIME_WAIT 的 tick
+  struct tcb *parent; // 监听者（子连接握手完成/失败时唤醒 accept）
 
   struct spinlock lock;
 
@@ -174,6 +179,28 @@ tcp_orphan(struct tcb *t)
   release(&t->lock);
 }
 
+// 如果 close() 后 TCB 已经处于 CLOSED（如关闭监听 socket），立即释放槽位，
+// 让端口可以马上重新 bind；仍处于挥手过程中的连接留给 tcp_timer 回收。
+void
+tcp_free_if_closed(struct tcb *t)
+{
+  if (t == 0)
+    return;
+  acquire(&t->lock);
+  if (t->used && t->state == T_CLOSED) {
+    t->used = 0;
+    if (t->rx) {
+      kfree(t->rx);
+      t->rx = 0;
+    }
+    if (t->tx) {
+      kfree(t->tx);
+      t->tx = 0;
+    }
+  }
+  release(&t->lock);
+}
+
 int
 tcp_bind(struct tcb *t, ushort port, int reuse)
 {
@@ -181,6 +208,9 @@ tcp_bind(struct tcb *t, ushort port, int reuse)
 
   for (i = 0; i < TCP_NTcb; i++)
     if (tcbs[i].used && &tcbs[i] != t && tcbs[i].lport == port) {
+      // 已关闭 socket 留下的挥手/TIME_WAIT 连接不应永久挡住服务重启。
+      if (tcbs[i].orphan)
+        continue;
       // A new listening socket with SO_REUSEADDR may share a port with an
       // established connection (iperf3 creates a second listener on 5001 for
       // its data stream).  Two listeners may share only if both set reuse.
@@ -297,12 +327,24 @@ tcp_peer_ip(struct tcb *t)
 int
 tcp_accept_ready(struct tcb *t)
 {
-  int r;
+  int i, r = 0;
 
   if (t == 0)
     return 0;
   acquire(&t->lock);
-  r = (t->state == T_LISTEN && t->naq > 0) ? 1 : 0;
+  if (t->state == T_LISTEN) {
+    for (i = 0; i < t->naq; i++) {
+      struct tcb *c = t->acceptq[i];
+      if (c == 0)
+        continue;
+      acquire(&c->lock);
+      if (c->state == T_ESTAB || c->state == T_CLOSE_WAIT)
+        r = 1;
+      release(&c->lock);
+      if (r)
+        break;
+    }
+  }
   release(&t->lock);
   return r;
 }
@@ -311,21 +353,50 @@ struct tcb *
 tcp_accept(struct tcb *t)
 {
   struct tcb *c;
+  int i, j, st;
 
   acquire(&t->lock);
-  while (t->naq == 0) {
+  for (;;) {
+    if (t->state != T_LISTEN) {
+      release(&t->lock);
+      return 0;
+    }
+    // 只有三次握手完成（T_ESTAB）的连接才交给 accept()；收到 SYN 就
+    // 返回会让应用在 T_SYN_RCVD 状态 close()，从而发不出 FIN。
+    for (i = 0; i < t->naq; i++) {
+      c = t->acceptq[i];
+      if (c == 0)
+        continue;
+      acquire(&c->lock);
+      st = c->state;
+      release(&c->lock);
+      if (st == T_ESTAB || st == T_CLOSE_WAIT) {
+        acquire(&c->lock);
+        c->parent = 0;
+        release(&c->lock);
+        for (j = i + 1; j < t->naq; j++)
+          t->acceptq[j - 1] = t->acceptq[j];
+        t->naq--;
+        release(&t->lock);
+        return c;
+      }
+      if (st == T_CLOSED) {
+        // 对端在等待 accept 期间复位/握手超时，清掉死连接继续等。
+        for (j = i + 1; j < t->naq; j++)
+          t->acceptq[j - 1] = t->acceptq[j];
+        t->naq--;
+        i--;
+        c->parent = 0;
+        tcp_orphan(c);
+        tcp_free(c);
+      }
+    }
     if (sigpending()) {
       release(&t->lock);
       return 0;
     }
     sleep(t, &t->lock);
   }
-  c = t->acceptq[0];
-  for (int i = 1; i < t->naq; i++)
-    t->acceptq[i - 1] = t->acceptq[i];
-  t->naq--;
-  release(&t->lock);
-  return c;
 }
 
 // 等 ACK 期间也要把环回队列投递出去：否则停等发送只能等时钟中断，
@@ -383,6 +454,10 @@ tcp_send(struct tcb *t, uchar *buf, uint len, int nonblock)
     }
     tcp_tx_track(t, n, F_ACK | F_PSH);
     tcp_wait_ack(t);
+    if (t->state == T_CLOSED) {
+      release(&t->lock);
+      return -1;
+    }
     off += n;
   }
   release(&t->lock);
@@ -434,12 +509,39 @@ tcp_close(struct tcb *t)
     } else {
       int est = (t->state == T_ESTAB);
 
-      tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
-      tcp_tx_track(t, 0, F_FIN | F_ACK);
-      t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+      if (tcp_send_seg(t, F_FIN | F_ACK, 0, 0) == 0) {
+        tcp_tx_track(t, 0, F_FIN | F_ACK);
+        t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+      } else {
+        t->state = T_CLOSED;
+        wakeup(t);
+      }
     }
-  } else if (t->state == T_LISTEN) {
+  } else if (t->state == T_SYN_RCVD) {
+    // 握手未完成就被关闭：没有 ESTAB 可挥手；通知监听者清掉子连接。
+    t->tx_pending = 0;
     t->state = T_CLOSED;
+    wakeup(t);
+    if (t->parent)
+      wakeup(t->parent);
+  } else if (t->state == T_LISTEN) {
+    int i;
+
+    t->state = T_CLOSED;
+    for (i = 0; i < t->naq; i++) {
+      struct tcb *c = t->acceptq[i];
+      if (c == 0)
+        continue;
+      acquire(&c->lock);
+      c->state = T_CLOSED;
+      c->tx_pending = 0;
+      c->orphan = 1;
+      c->parent = 0;
+      wakeup(c);
+      release(&c->lock);
+      t->acceptq[i] = 0;
+    }
+    t->naq = 0;
   }
   release(&t->lock);
 }
@@ -492,9 +594,13 @@ tcp_ack_all(struct tcb *t, uint ack)
       if (t->state == T_ESTAB || t->state == T_CLOSE_WAIT) {
         int est = (t->state == T_ESTAB);
 
-        tcp_send_seg(t, F_FIN | F_ACK, 0, 0);
-        tcp_tx_track(t, 0, F_FIN | F_ACK);
-        t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+        if (tcp_send_seg(t, F_FIN | F_ACK, 0, 0) == 0) {
+          tcp_tx_track(t, 0, F_FIN | F_ACK);
+          t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+        } else {
+          t->state = T_CLOSED;
+          wakeup(t);
+        }
       }
     }
     wakeup(t);
@@ -568,6 +674,7 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     t->snd_nxt = t->iss;
     t->snd_una = t->iss;
     t->state = T_SYN_RCVD;
+    t->parent = l;
 
     acquire(&t->lock);
     tcp_send_seg(t, F_SYN | F_ACK, 0, 0);
@@ -604,11 +711,15 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
   if (t->state == T_SYN_RCVD && (flags & F_ACK) && ack == t->snd_nxt) {
     t->state = T_ESTAB;
     wakeup(t);
+    if (t->parent)
+      wakeup(t->parent);
   }
 
   if (flags & F_RST) {
     t->state = T_CLOSED;
     wakeup(t);
+    if (t->parent)
+      wakeup(t->parent);
     release(&t->lock);
     return;
   }
@@ -642,8 +753,10 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
       t->rcv_nxt += 1;
       if (t->state == T_ESTAB)
         t->state = T_CLOSE_WAIT;
-      else if (t->state == T_FIN_WAIT1 || t->state == T_FIN_WAIT2)
+      else if (t->state == T_FIN_WAIT1 || t->state == T_FIN_WAIT2) {
         t->state = T_TIME_WAIT;
+        t->tw_time = ticks;
+      }
       wakeup(t);
     }
   }
@@ -652,8 +765,14 @@ tcp_input(uchar *p, uint len, uchar *iphdr)
     tcp_send_seg(t, F_ACK, 0, 0); // 回 ACK；若数据/FIN 被拒绝，对端会重传
   }
 
-  if (t->state == T_FIN_WAIT1 && t->tx_pending == 0)
-    t->state = T_FIN_WAIT2;
+  if (t->tx_pending == 0) {
+    if (t->state == T_FIN_WAIT1) {
+      t->state = T_FIN_WAIT2;
+    } else if (t->state == T_LAST_ACK) {
+      t->state = T_CLOSED;
+      wakeup(t);
+    }
+  }
 
   release(&t->lock);
 }
@@ -665,23 +784,52 @@ tcp_timer(void)
 
   for (i = 0; i < TCP_NTcb; i++) {
     struct tcb *t = &tcbs[i];
+    int free_it = 0;
 
     acquire(&t->lock);
-    if (!t->used || !t->tx_pending)
-      goto next;
-    if (ticks - t->tx_time < REXMIT_TICKS)
-      goto next;
-    if (++t->tx_tries > MAX_TRIES) {
-      t->tx_pending = 0;
-      t->state = T_CLOSED;
-      wakeup(t);
-      goto next;
+    if (!t->used) {
+      release(&t->lock);
+      continue;
     }
-    t->tx_time = ticks;
-    t->snd_nxt = t->txseq;
-    tcp_send_seg(t, t->txflags, t->tx, t->txlen);
-  next:
+    if (t->tx_pending && (uint)(ticks - t->tx_time) >= REXMIT_TICKS) {
+      if (++t->tx_tries > MAX_TRIES) {
+        if (t->fin_pending &&
+            (t->state == T_ESTAB || t->state == T_CLOSE_WAIT)) {
+          // 最后数据段重传耗尽：尽量在数据之后补发一次 FIN
+          int est = (t->state == T_ESTAB);
+
+          t->fin_pending = 0;
+          t->tx_pending = 0;
+          t->snd_nxt = t->txseq + t->txlen;
+          if (tcp_send_seg(t, F_FIN | F_ACK, 0, 0) == 0) {
+            tcp_tx_track(t, 0, F_FIN | F_ACK);
+            t->state = est ? T_FIN_WAIT1 : T_LAST_ACK;
+          } else {
+            t->state = T_CLOSED;
+            wakeup(t);
+          }
+        } else {
+          t->tx_pending = 0;
+          t->state = T_CLOSED;
+          wakeup(t);
+        }
+      } else {
+        t->tx_time = ticks;
+        t->snd_nxt = t->txseq;
+        tcp_send_seg(t, t->txflags, t->tx, t->txlen);
+      }
+    }
+    if (t->state == T_CLOSED && t->orphan) {
+      free_it = 1;
+    } else if (t->state == T_TIME_WAIT &&
+               (uint)(ticks - t->tw_time) >= TCP_TIME_WAIT_TICKS) {
+      free_it = 1;
+    } else if (t->state == T_CLOSED && t->parent) {
+      wakeup(t->parent);
+    }
     release(&t->lock);
+    if (free_it)
+      tcp_free(t);
   }
 }
 
@@ -694,9 +842,8 @@ tcp_readable(struct tcb *t)
   if (t == 0)
     return 0;
   acquire(&t->lock);
-  r = (t->naq > 0) || (t->rxlen > 0) ||
-      (t->state == T_CLOSE_WAIT) || (t->state == T_CLOSED) ||
-      (t->state == T_TIME_WAIT);
+  r = (t->rxlen > 0) || (t->state == T_CLOSE_WAIT) ||
+      (t->state == T_CLOSED) || (t->state == T_TIME_WAIT);
   release(&t->lock);
   return r;
 }

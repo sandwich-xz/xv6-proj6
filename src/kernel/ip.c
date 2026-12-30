@@ -157,21 +157,47 @@ ip_input(uchar *p, uint len)
   }
 }
 
-// 发送一个 IPv4 包。返回 0 成功，-1 表示没有下一跳 MAC（已发 ARP）。
+// 冷 ARP 待发队列：首次访问尚未解析的下一跳时缓存少量报文，等 ARP 回复
+// 后补发。没有这个队列时，ip_send 直接返回 -1，connect() 会瞬间失败。
+#define ARP_PENDING 8
+struct arp_pending_pkt {
+  uint dst;
+  ushort len;
+  uchar valid;
+  uchar data[ETH_MTU];
+};
+static struct arp_pending_pkt arp_pending[ARP_PENDING];
+
+void
+ip_arp_flush(uint ip)
+{
+  uchar mac[ETH_ALEN];
+  int i;
+
+  acquire(&net_iptx_lock);
+  if (arp_lookup(ip, mac) == 0) {
+    for (i = 0; i < ARP_PENDING; i++) {
+      if (!arp_pending[i].valid || arp_pending[i].dst != ip)
+        continue;
+      arp_pending[i].valid = 0;
+      ether_send(mac, ETH_IP, arp_pending[i].data, arp_pending[i].len);
+    }
+  }
+  release(&net_iptx_lock);
+}
+
+// 发送一个 IPv4 包。返回 0 成功（无 ARP 映射时已入待发队列并发出 ARP 请求），
+// -1 表示队列已满/帧超长。
 int
 ip_send(uint dst, uchar proto, uchar *payload, uint len)
 {
   static uchar pkt[ETH_MTU];
   uchar mac[ETH_ALEN];
   uint tot = 20 + len;
-  int r;
+  int i, slot = -1, r;
 
   if (tot > ETH_MTU)
     return -1;
-  if (dst != (uint)NET_IP && arp_lookup(dst, mac) != 0) {
-    arp_request(dst);
-    return -1;
-  }
 
   acquire(&net_iptx_lock);
   memset(pkt, 0, 20);
@@ -192,7 +218,27 @@ ip_send(uint dst, uchar proto, uchar *payload, uint len)
     return 0;
   }
 
-  r = ether_send(mac, ETH_IP, pkt, tot);
+  if (arp_lookup(dst, mac) == 0) {
+    r = ether_send(mac, ETH_IP, pkt, tot);
+    release(&net_iptx_lock);
+    return r;
+  }
+
+  for (i = 0; i < ARP_PENDING; i++) {
+    if (!arp_pending[i].valid) {
+      slot = i;
+      break;
+    }
+  }
+  if (slot < 0) {
+    release(&net_iptx_lock);
+    return -1;
+  }
+  arp_pending[slot].dst = dst;
+  arp_pending[slot].len = (ushort)tot;
+  memmove(arp_pending[slot].data, pkt, tot);
+  arp_pending[slot].valid = 1;
   release(&net_iptx_lock);
-  return r;
+  arp_request(dst);
+  return 0;
 }

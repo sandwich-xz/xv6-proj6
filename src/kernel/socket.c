@@ -103,6 +103,7 @@ sock_free(struct sock *s)
   if (s->tcb) {
     tcp_close(s->tcb);
     tcp_orphan(s->tcb);
+    tcp_free_if_closed(s->tcb);
     s->tcb = 0;
   }
   s->used = 0;

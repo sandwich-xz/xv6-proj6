@@ -64,7 +64,7 @@ static struct virtq_desc rxdesc[NUM], txdesc[NUM];
 static struct virtq_avail rxavail, txavail;
 static struct virtq_used rxused, txused;
 static uchar rxbuffers[NUM][RX_BUFSZ];
-static uchar txbuffer[NET_PKT_MAX];
+static uchar txbuffer[NET_PKT_MAX + 16]; // 完整以太网帧 + virtio-net 头
 
 static uint64
 vaddr_dma(void *p)
@@ -184,7 +184,8 @@ net_transmit(struct netdev *dev, uchar *pkt, uint len)
   int i;
 
   (void)dev;
-  if (len > ETH_MTU)
+  // len 是完整以太网帧（含 14B 头），上限是 NET_PKT_MAX(1514)，不是 IP MTU。
+  if (len > NET_PKT_MAX)
     return -1;
 
   acquire(&netlock);

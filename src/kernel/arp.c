@@ -92,8 +92,10 @@ arp_input(uchar *p, uint len, uchar *frame)
   spa = net_be32(p + 14);
   tpa = net_be32(p + 24);
 
-  if (spa != (uint)NET_IP)
+  if (spa != (uint)NET_IP) {
     arp_update(spa, sha);
+    ip_arp_flush(spa);
+  }
 
   if (op == ARP_REPLY && tpa == (uint)NET_IP) {
     printf("arp: %d.%d.%d.%d is-at ", (spa >> 24) & 0xff, (spa >> 16) & 0xff,
