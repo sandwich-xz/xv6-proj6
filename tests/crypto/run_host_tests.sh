@@ -12,6 +12,7 @@ OUT="${TMPDIR:-/tmp}/sec_host_test"
   tests/crypto/host_test.c \
   src/user/libsec/sm3.c \
   src/user/libsec/sm4.c \
+  src/user/libsec/sm2.c \
   src/user/libsec/sec.c
 
 "$OUT"

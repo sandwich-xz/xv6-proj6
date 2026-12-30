@@ -69,7 +69,7 @@ sys_sendto(void)
   int fd, ip, port, len;
   uint64 buf;
   struct file *f;
-  static uchar kbuf[ETH_MTU];
+  static uchar kbuf[IP_REASM_MAX];
 
   argint(0, &fd);
   argint(1, &ip);
@@ -81,14 +81,14 @@ sys_sendto(void)
     return -1;
   if (f->type != FD_SOCK)
     return -1;
-  if (len < 0 || len > ETH_MTU - 28)
+  if (len < 0 || len > UDP_MAX_PAYLOAD)
     return -1;
   if (copyin(myproc()->pagetable, (char *)kbuf, buf, len) < 0)
     return -1;
 
   int r = udp_send(sock_port(f->sock), (uint)ip, (ushort)port, kbuf, len);
   net_loopback_poll();
-  return r;
+  return r < 0 ? -1 : len;
 }
 
 uint64
@@ -99,7 +99,7 @@ sys_recvfrom(void){
   uint srcip = 0;
   ushort sport = 0;
   int n;
-  static uchar kbuf[ETH_MTU];
+  static uchar kbuf[IP_REASM_MAX];
 
   argint(0, &fd);
   argaddr(1, &buf);
@@ -111,7 +111,7 @@ sys_recvfrom(void){
     return -1;
   if (f->type != FD_SOCK)
     return -1;
-  if (len <= 0 || len > ETH_MTU)
+  if (len <= 0 || len > IP_REASM_MAX)
     return -1;
 
   net_loopback_poll();

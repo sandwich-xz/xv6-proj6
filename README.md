@@ -17,10 +17,12 @@
    socket 系统调用（socket/bind/sendto/recvfrom/connect/listen/accept），支持环回。
 2. **动态链接**：`mmap` 系统调用、`exec` 的 `PT_INTERP` 与 auxv、用户态 `ld.so`
    （按 `DT_NEEDED` 加载共享库、RELATIVE 重定位、JUMP_SLOT 符号解析）。
-3. **国密安全通道（P22，M1）**：用户态 `libsec` 实现 SM3 / HMAC-SM3 / HKDF-SM3、
-   SM4 与 SM4-GCM，提供 PSK 双向握手、记录层与 `secclient` / `secserver`；
+3. **国密安全通道（P22/P24）**：用户态 `libsec` 实现 SM3 / HMAC-SM3 / HKDF-SM3、
+   SM4 与 SM4-GCM、SM2 签名/验签与 SM2 曲线 ECDH，提供 **SM2-ECDHE 双向认证握手**
+   与 PSK 握手两套套件、SM4-GCM 记录层与 `secclient` / `secserver`；
    内核侧补 ChaCha20 DRBG 支撑 `/dev/urandom`、Linux `getrandom` 与 TCP 初始序号。
-   （SM2 握手在前向规划 M2 中，当前未实现；详见 `docs/proj6/P22-国密安全通道与随机数加固.md`。）
+   另实现 IPv4 分片/重组（UDP 载荷上限 4068 B）。详见
+   `docs/proj6/P22-国密安全通道与随机数加固.md`、`docs/proj6/P24-SM2握手与IP分片大UDP.md`。
 
 ## 快速上手
 
@@ -41,9 +43,9 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | `dynhello` | PT_INTERP + ld.so 动态链接，调用库函数 |
 | `udptest` | UDP socket 环回收发 |
 | `tcptest` | TCP 三次握手 + 双向收发 |
-| `sectest` | 国密安全通道自测：urandom、PSK 握手/数据/close_notify、错误 PSK 拒绝 |
-| `secserver &` 然后 `secclient` | 真实 TCP 上的 SM4-GCM 回显演示（PSK/SM3 派生密钥） |
-| `nettest2` | P23 传输层自测：同端口连续两轮 TCP、EOF(0)、UDP 1472B、冷 ARP 阻塞；`nettest2 udpecho` 供宿主机大 UDP 回显测试 |
+| `sectest` | 国密安全通道自测：urandom、PSK 正/反例、SM2-ECDHE 正例、错误 SM2 公钥拒绝（5 项） |
+| `secserver &` 然后 `secclient` | 真实 TCP 上的 SM4-GCM 回显演示（默认 SM2-ECDHE；`-p`/`-k` 切 PSK） |
+| `nettest2` | 传输层自测：同端口连续两轮 TCP、EOF(0)、UDP 1472/4000/4068B 环回、冷 ARP 阻塞；`nettest2 udpecho` 供宿主机大 UDP 回显测试 |
 
 开机自检会自动完成：ARP 请求 → 收到网关应答 → ping 网关（打印 RTT）。
 
@@ -81,9 +83,9 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | LoongArch 启动 / 网卡 | 通过（virtio-pci；补齐各 hart 异常入口后连续 40/40 次启动，磁盘读走快速路径） |
 | LoongArch busybox musl（裁剪盘） | **55/55 success**（2026-12-24，rename/rmdir + hwclock 修复后） |
 | lmbench-musl（裁剪盘，双架构） | **整组跑完**（2026-12-26）：RISC-V/LoongArch 均 `group END`、`autorun: done ... timedout=0`；此前卡在 `latency measurements` 已修复（P16） |
-| 国密安全通道（P22 M1） | 宿主机自测 **58/58**；RISC-V 与 LoongArch 的 xv6 QEMU 中 `sectest` 均 **3/3 PASS**，`secserver`/`secclient` 回显与 close_notify 正常；`tcptest`/`udptest` 无回归。未重新跑完整官方盘/iperf 长测 |
+| 国密安全通道（P24） | SM2 公钥/签名/ECDH 通过 GM/T 向量与 gmssl 交叉校验；宿主机 **79/79**；双架构 `sectest` **5/5**（PSK 正/反、SM2-ECDHE 正/错公钥）；`secserver`/`secclient` 默认 SM2-ECDHE 回显与 close_notify 正常 |
 | 内核随机数（P22） | `/dev/urandom` 与 Linux `getrandom` 改走 ChaCha20 DRBG，TCP ISS 用 `rng_u32()`；QEMU 无 virtio-rng，当前为演示级熵源 |
-| 传输层 P23 修复 | FIN/EOF/accept-state/SIGCHLD 修正；TCB 回收与同端口二次 bind；帧长 1458→1472；冷 ARP 待发队列；LoongArch 构建不再依赖 riscv64 工具链。`nettest2` 双架构 4/4、`tcptest` 连续两次通过、宿主机 UDP 1458/1459/1472 回显 3/3；官方裁剪盘 iperf+netperf 双架构 22/22 success。仍不支持 IP 分片（UDP >1472） |
+| 传输层 P23/P24 修复 | FIN/EOF/accept-state/SIGCHLD、TCB 回收与二次 bind、帧长 1458→1472、冷 ARP 待发、LoongArch 构建解耦；P24 新增 IPv4 分片/重组，UDP 载荷上限提升至 **4068 B**（>4068 仍不支持）。`nettest2` 双架构 4/4（1472/4000/4068B）；宿主机 UDP 1458/1459/1472/2000/4068 回显 5/5；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 
 ## 合规
 
@@ -120,6 +122,7 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | `docs/proj6/P21-socket与TCP池耗尽修复.md` | 2026-12-27 P21：NSOCK/TCP_NTcb 64→256；RV/LA iperf+netperf 裁剪盘均 10/10；证据 `p21-*` |
 | `docs/proj6/P22-国密安全通道与随机数加固.md` | 2026-12-29 P22（M1）：SM3/SM4/SM4-GCM/HMAC/HKDF、PSK 握手与记录层、secclient/secserver/sectest；内核 ChaCha20 DRBG 与 TCP ISS 加固；证据 `p22-*` |
 | `docs/proj6/P23-传输层修复与冷ARP大UDP.md` | 2026-12-30 P23：FIN/EOF 与 accept 状态、SIGCHLD 不再打断阻塞 I/O、TCB/端口回收与二次 bind、virtio 帧长 1458→1472、冷 ARP 待发队列、LoongArch 构建解耦；证据 `p23-*` |
+| `docs/proj6/P24-SM2握手与IP分片大UDP.md` | 2026-12-30 P24：SM2 签名/验签/ECDH、SM2-ECDHE 双向认证握手套件（保留 PSK）、IPv4 分片/重组与大 UDP 4068B、`sendto` 返回长度；证据 `p24-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |

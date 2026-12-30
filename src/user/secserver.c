@@ -20,12 +20,17 @@ main(int argc, char **argv)
   uchar psk[SEC_PSK_LEN], rnd[SEC_RANDOM_LEN];
   struct sec_io io;
   struct sec_chan ch;
-  int ls, fd, i, n, r, plen;
+  int ls, fd, i, n, r, plen, use_psk = 0;
 
   for (i = 0; i < SEC_PSK_LEN; i++)
     psk[i] = sec_demo_psk()[i];
   for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "-p") == 0) {
+      use_psk = 1;
+      continue;
+    }
     if (strcmp(argv[i], "-k") == 0 && i + 1 < argc) {
+      use_psk = 1;
       if (sec_parse_psk(argv[++i], psk) < 0) {
         printf("secserver: bad PSK (need 64 hex chars)\n");
         exit(1);
@@ -64,14 +69,27 @@ main(int argc, char **argv)
     close(ls);
     exit(1);
   }
-  r = sec_handshake_server(&ch, &io, psk, rnd);
+  if (use_psk) {
+    r = sec_handshake_server(&ch, &io, psk, rnd);
+  } else {
+    uchar spriv[SEC_SM2_PRIV_LEN], spub[SEC_SM2_PUB_LEN];
+    uchar cpriv[SEC_SM2_PRIV_LEN], cpub[SEC_SM2_PUB_LEN];
+    sec_demo_sm2_identity(1, spriv, spub);
+    sec_demo_sm2_identity(0, cpriv, cpub);
+    r = sec_handshake_server_sm2(&ch, &io, spriv, cpub, rnd);
+    memset(spriv, 0, sizeof(spriv));
+    memset(cpriv, 0, sizeof(cpriv));
+  }
   if (r != SEC_OK) {
     printf("secserver: handshake failed (%d)\n", r);
     close(fd);
     close(ls);
     exit(1);
   }
-  printf("secserver: handshake ok (PSK, SM4-GCM/SM3)\n");
+  if (use_psk)
+    printf("secserver: handshake ok (PSK, SM4-GCM/SM3)\n");
+  else
+    printf("secserver: handshake ok (SM2-ECDHE, SM4-GCM/SM3)\n");
 
   n = sec_recv(&ch, &io, (uchar *)buf, sizeof(buf) - 1);
   if (n <= 0) {

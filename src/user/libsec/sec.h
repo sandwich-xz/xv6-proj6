@@ -41,6 +41,8 @@
 #define SEC_PROTO_VERSION 1
 // 私有套件号：PSK + SM4-GCM + SM3（不是 IANA/TLS 注册值）
 #define SEC_SUITE_PSK_SM4_GCM_SM3 0xe001
+// 私有套件号：SM2 静态身份签名认证 + 临时 SM2 曲线 ECDH + SM4-GCM + SM3
+#define SEC_SUITE_SM2_SM4_GCM_SM3 0xe002
 
 #define SEC_OK 0
 #define SEC_ERR_IO -1
@@ -110,6 +112,26 @@ int sm4_gcm_decrypt(const uchar *key, const uchar *nonce, const uchar *aad,
                     uint alen, const uchar *ct, uint ctlen, const uchar *tag,
                     uchar *pt);
 
+// ---------------- SM2（GM/T 0003 曲线与签名，SM3 杂凑；默认 ID "1234567812345678"） ----------------
+#define SEC_SM2_PRIV_LEN 32
+#define SEC_SM2_PUB_LEN 65 // 0x04 || X(32) || Y(32)
+#define SEC_SM2_SIG_LEN 64 // r(32) || s(32)
+
+// 从私钥推导未压缩公钥；私钥必须在 [1, n-1]。
+int sm2_pub_from_priv(const uchar priv[SEC_SM2_PRIV_LEN],
+                      uchar pub[SEC_SM2_PUB_LEN]);
+// 由 32 字节种子确定性派生密钥对（演示/测试用；种子有足够熵时可用于临时密钥）。
+int sm2_keygen_from_seed(const uchar seed[32], uchar priv[SEC_SM2_PRIV_LEN],
+                         uchar pub[SEC_SM2_PUB_LEN]);
+// rand32 提供签名随机性（内部用 HMAC-SM3(rand32, e||ctr) 派生 k）。
+int sm2_sign(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *msg, uint msglen,
+             const uchar rand32[32], uchar sig[SEC_SM2_SIG_LEN]);
+int sm2_verify(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg, uint msglen,
+               const uchar sig[SEC_SM2_SIG_LEN]);
+// SM2 曲线 ECDH：shared = x(priv * peer_pub)。
+int sm2_ecdh(const uchar priv[SEC_SM2_PRIV_LEN],
+             const uchar pub[SEC_SM2_PUB_LEN], uchar shared[32]);
+
 // ---------------- 记录层 ----------------
 // 每个方向独立密钥；nonce = iv(4) || seq(8, 大端)；seq 从 0 递增，严格校验。
 struct sec_record_ctx {
@@ -136,6 +158,16 @@ int sec_handshake_client(struct sec_chan *c, struct sec_io *io,
 int sec_handshake_server(struct sec_chan *c, struct sec_io *io,
                          const uchar psk[SEC_PSK_LEN],
                          const uchar server_random[SEC_RANDOM_LEN]);
+
+// SM2 套件：双方预置各自的静态私钥与对端静态公钥（无证书，验证方需预置对端公钥）。
+int sec_handshake_client_sm2(struct sec_chan *c, struct sec_io *io,
+                             const uchar client_static_priv[SEC_SM2_PRIV_LEN],
+                             const uchar server_static_pub[SEC_SM2_PUB_LEN],
+                             const uchar client_random[SEC_RANDOM_LEN]);
+int sec_handshake_server_sm2(struct sec_chan *c, struct sec_io *io,
+                             const uchar server_static_priv[SEC_SM2_PRIV_LEN],
+                             const uchar client_static_pub[SEC_SM2_PUB_LEN],
+                             const uchar server_random[SEC_RANDOM_LEN]);
 
 int sec_send(struct sec_chan *c, struct sec_io *io, const uchar *data,
              uint len);

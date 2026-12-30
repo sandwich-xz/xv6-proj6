@@ -1,0 +1,761 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// SM2 椭圆曲线公钥算法（GM/T 0003 / GB/T 32918 曲线与签名参数）。
+//
+// 实现内容：
+//   - 256 位素域算术（p、n 两个模数）与 Montgomery 乘法
+//   - SM2 曲线 Jacobian 点运算与标量乘
+//   - 公钥推导、由种子派生密钥对
+//   - SM2 签名/验签（默认 ID "1234567812345678"，ZA = SM3(ENTL||ID||a||b||Gx||Gy||Px||Py)）
+//   - SM2 曲线 ECDH（shared = x(priv * peer_pub)）
+//
+// 说明：
+//   - 不依赖 libc / 动态分配，xv6 用户态与宿主机测试共用；
+//   - 本实现的定位是演示/课程项目级：未做常时间实现与侧信道防护，
+//     签名随机性由调用方提供 32 字节随机数，经 HMAC-SM3 派生 k；
+//   - 不实现 SM2 加密（C1C2C3）与 GM/T 0003.3 完整双向密钥交换协议；
+//     握手里使用 SM2 签名认证 + 临时密钥 ECDH（类似 ECDHE+签名）。
+#include "sec_internal.h"
+
+typedef struct {
+  uint32 w[8]; // 小端 32 位 limb
+} bn;
+
+struct bn_mod {
+  bn m;
+  bn r2;      // 2^512 mod m
+  uint32 n0inv; // -m^{-1} mod 2^32
+};
+
+static const char *SM2_P_HEX =
+    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000FFFFFFFFFFFFFFFF";
+static const char *SM2_N_HEX =
+    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFF7203DF6B21C6052B53BBF40939D54123";
+static const char *SM2_A_HEX =
+    "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000FFFFFFFFFFFFFFFC";
+static const char *SM2_B_HEX =
+    "28E9FA9E9D9F5E344D5A9E4BCF6509A7F39789F515AB8F92DDBCBD414D940E93";
+static const char *SM2_GX_HEX =
+    "32C4AE2C1F1981195F9904466A39C9948FE30BBFF2660BE1715A4589334C74C7";
+static const char *SM2_GY_HEX =
+    "BC3736A2F4F6779C59BDCEE36B692153D0A9877CC62A474002DF32E52139F0A0";
+
+static struct {
+  int ready;
+  struct bn_mod p;
+  struct bn_mod n;
+  bn one_mont; // R mod p
+  bn a_mont, b_mont, gx_mont, gy_mont;
+  uchar a_be[32], b_be[32], gx_be[32], gy_be[32];
+} SM2C;
+
+struct sm2_jpt {
+  bn x, y, z; // Jacobian 坐标，域元素均为 Montgomery 表示；z=0 表示无穷远
+};
+
+struct sm2_apt {
+  bn x, y; // 仿射坐标，Montgomery 表示
+  int inf;
+};
+
+// ---------------- 256 位整数基础 ----------------
+
+static void
+bn_zero(bn *r)
+{
+  int i;
+
+  for (i = 0; i < 8; i++)
+    r->w[i] = 0;
+}
+
+static void
+bn_set_u32(bn *r, uint32 v)
+{
+  bn_zero(r);
+  r->w[0] = v;
+}
+
+static int
+bn_is_zero(const bn *a)
+{
+  int i;
+
+  for (i = 0; i < 8; i++)
+    if (a->w[i] != 0)
+      return 0;
+  return 1;
+}
+
+static int
+bn_cmp(const bn *a, const bn *b)
+{
+  int i;
+
+  for (i = 7; i >= 0; i--) {
+    if (a->w[i] < b->w[i])
+      return -1;
+    if (a->w[i] > b->w[i])
+      return 1;
+  }
+  return 0;
+}
+
+static uint32
+bn_add_raw(bn *r, const bn *a, const bn *b)
+{
+  uint64 carry = 0;
+  uint64 s;
+  int i;
+
+  for (i = 0; i < 8; i++) {
+    s = (uint64)a->w[i] + b->w[i] + carry;
+    r->w[i] = (uint32)s;
+    carry = s >> 32;
+  }
+  return (uint32)carry;
+}
+
+static uint32
+bn_sub_raw(bn *r, const bn *a, const bn *b)
+{
+  uint64 borrow = 0, av, bv;
+  int i;
+
+  for (i = 0; i < 8; i++) {
+    av = a->w[i];
+    bv = (uint64)b->w[i] + borrow;
+    if (av < bv) {
+      r->w[i] = (uint32)(av - bv);
+      borrow = 1;
+    } else {
+      r->w[i] = (uint32)(av - bv);
+      borrow = 0;
+    }
+  }
+  return (uint32)borrow;
+}
+
+static void
+bn_add_small(bn *r, uint32 v)
+{
+  uint64 c = (uint64)r->w[0] + v;
+  int i;
+
+  r->w[0] = (uint32)c;
+  c >>= 32;
+  for (i = 1; i < 8 && c; i++) {
+    c += r->w[i];
+    r->w[i] = (uint32)c;
+    c >>= 32;
+  }
+}
+
+static void
+bn_from_be(bn *r, const uchar *p)
+{
+  int i;
+
+  for (i = 0; i < 8; i++)
+    r->w[i] = sec_get_be32(p + 4 * (7 - i));
+}
+
+static void
+bn_to_be(uchar *p, const bn *a)
+{
+  int i;
+
+  for (i = 0; i < 8; i++)
+    sec_put_be32(p + 4 * i, a->w[7 - i]);
+}
+
+static int
+hexval(int c)
+{
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  return -1;
+}
+
+static void
+parse_hex_bn(bn *r, const char *hex)
+{
+  uchar b[32];
+  int i;
+
+  for (i = 0; i < 32; i++)
+    b[i] = (uchar)((hexval(hex[2 * i]) << 4) | hexval(hex[2 * i + 1]));
+  bn_from_be(r, b);
+}
+
+// ---------------- 模运算 ----------------
+
+static void
+mod_add(bn *r, const bn *a, const bn *b, const struct bn_mod *m)
+{
+  bn s;
+  uint32 carry;
+
+  carry = bn_add_raw(&s, a, b);
+  if (carry || bn_cmp(&s, &m->m) >= 0)
+    bn_sub_raw(&s, &s, &m->m);
+  *r = s;
+}
+
+static void
+mod_sub(bn *r, const bn *a, const bn *b, const struct bn_mod *m)
+{
+  bn d;
+  uint32 borrow;
+
+  borrow = bn_sub_raw(&d, a, b);
+  if (borrow)
+    bn_add_raw(&d, &d, &m->m);
+  *r = d;
+}
+
+// Montgomery 乘法：r = a * b * R^{-1} mod m，R = 2^256（8 个 32 位 limb）。
+static void
+mont_mul(bn *r, const bn *a, const bn *b, const struct bn_mod *mod)
+{
+  uint32 t[20];
+  uint64 carry, cur;
+  int i, j;
+  bn res;
+
+  for (i = 0; i < 20; i++)
+    t[i] = 0;
+
+  // t = a * b (512 bit)
+  for (i = 0; i < 8; i++) {
+    carry = 0;
+    for (j = 0; j < 8; j++) {
+      cur = (uint64)t[i + j] + (uint64)a->w[i] * b->w[j] + carry;
+      t[i + j] = (uint32)cur;
+      carry = cur >> 32;
+    }
+    for (j = i + 8; carry; j++) {
+      cur = (uint64)t[j] + carry;
+      t[j] = (uint32)cur;
+      carry = cur >> 32;
+    }
+  }
+
+  // Montgomery 约简
+  for (i = 0; i < 8; i++) {
+    uint32 u = t[i] * mod->n0inv;
+
+    carry = 0;
+    for (j = 0; j < 8; j++) {
+      cur = (uint64)t[i + j] + (uint64)u * mod->m.w[j] + carry;
+      t[i + j] = (uint32)cur;
+      carry = cur >> 32;
+    }
+    for (j = i + 8; carry; j++) {
+      cur = (uint64)t[j] + carry;
+      t[j] = (uint32)cur;
+      carry = cur >> 32;
+    }
+  }
+
+  for (i = 0; i < 8; i++)
+    res.w[i] = t[i + 8];
+  if (t[16] || bn_cmp(&res, &mod->m) >= 0)
+    bn_sub_raw(&res, &res, &mod->m);
+  *r = res;
+
+  for (i = 0; i < 20; i++)
+    t[i] = 0;
+}
+
+static void
+mod_init(struct bn_mod *ctx, const bn *m)
+{
+  uint32 inv = 1;
+  bn r;
+  int i;
+
+  ctx->m = *m;
+  for (i = 0; i < 5; i++)
+    inv *= (uint32)(2 - m->w[0] * inv);
+  ctx->n0inv = (uint32)(0 - inv);
+
+  bn_set_u32(&r, 1);
+  for (i = 0; i < 512; i++)
+    mod_add(&r, &r, &r, ctx);
+  ctx->r2 = r;
+}
+
+static void
+to_mont(bn *r, const bn *a, const struct bn_mod *ctx)
+{
+  mont_mul(r, a, &ctx->r2, ctx);
+}
+
+static void
+from_mont(bn *r, const bn *a, const struct bn_mod *ctx)
+{
+  bn one;
+
+  bn_set_u32(&one, 1);
+  mont_mul(r, a, &one, ctx);
+}
+
+static void
+mod_mul_normal(bn *r, const bn *a, const bn *b, const struct bn_mod *ctx)
+{
+  bn am, bm, p, one;
+
+  to_mont(&am, a, ctx);
+  to_mont(&bm, b, ctx);
+  mont_mul(&p, &am, &bm, ctx);
+  bn_set_u32(&one, 1);
+  mont_mul(r, &p, &one, ctx);
+}
+
+// ---------------- 域运算（mod p，Montgomery 表示） ----------------
+
+static void
+f_add(bn *r, const bn *a, const bn *b)
+{
+  mod_add(r, a, b, &SM2C.p);
+}
+
+static void
+f_sub(bn *r, const bn *a, const bn *b)
+{
+  mod_sub(r, a, b, &SM2C.p);
+}
+
+static void
+f_mul(bn *r, const bn *a, const bn *b)
+{
+  mont_mul(r, a, b, &SM2C.p);
+}
+
+static void
+f_inv(bn *r, const bn *a)
+{
+  bn exp, res, base;
+  int i;
+
+  exp = SM2C.p.m;
+  exp.w[0] -= 2; // p - 2
+  bn_set_u32(&res, 1);
+  to_mont(&res, &res, &SM2C.p);
+  base = *a;
+  for (i = 0; i < 256; i++) {
+    if ((exp.w[i / 32] >> (i % 32)) & 1)
+      mont_mul(&res, &res, &base, &SM2C.p);
+    mont_mul(&base, &base, &base, &SM2C.p);
+  }
+  *r = res;
+}
+
+static void
+sm2_init(void)
+{
+  bn p, n, a, b, gx, gy, one;
+
+  if (SM2C.ready)
+    return;
+  parse_hex_bn(&p, SM2_P_HEX);
+  parse_hex_bn(&n, SM2_N_HEX);
+  parse_hex_bn(&a, SM2_A_HEX);
+  parse_hex_bn(&b, SM2_B_HEX);
+  parse_hex_bn(&gx, SM2_GX_HEX);
+  parse_hex_bn(&gy, SM2_GY_HEX);
+
+  mod_init(&SM2C.p, &p);
+  mod_init(&SM2C.n, &n);
+
+  to_mont(&SM2C.a_mont, &a, &SM2C.p);
+  to_mont(&SM2C.b_mont, &b, &SM2C.p);
+  to_mont(&SM2C.gx_mont, &gx, &SM2C.p);
+  to_mont(&SM2C.gy_mont, &gy, &SM2C.p);
+  bn_set_u32(&one, 1);
+  to_mont(&SM2C.one_mont, &one, &SM2C.p);
+
+  bn_to_be(SM2C.a_be, &a);
+  bn_to_be(SM2C.b_be, &b);
+  bn_to_be(SM2C.gx_be, &gx);
+  bn_to_be(SM2C.gy_be, &gy);
+  SM2C.ready = 1;
+}
+
+// ---------------- 椭圆曲线点运算 ----------------
+
+static void
+jdbl(struct sm2_jpt *r, const struct sm2_jpt *a)
+{
+  bn yy, yyyy, zz, zzzz, s, m, t, x3, y3, z3, tmp;
+
+  if (bn_is_zero(&a->z) || bn_is_zero(&a->y)) {
+    bn_zero(&r->x);
+    bn_zero(&r->y);
+    bn_zero(&r->z);
+    return;
+  }
+  f_mul(&yy, &a->y, &a->y);       // Y^2
+  f_mul(&yyyy, &yy, &yy);         // Y^4
+  f_mul(&zz, &a->z, &a->z);       // Z^2
+  f_mul(&zzzz, &zz, &zz);         // Z^4
+  f_mul(&t, &a->x, &yy);          // X Y^2
+  f_add(&s, &t, &t);
+  f_add(&s, &s, &s);              // S = 4 X Y^2
+  f_mul(&t, &a->x, &a->x);        // X^2
+  f_sub(&t, &t, &zzzz);           // X^2 - Z^4
+  f_add(&m, &t, &t);
+  f_add(&m, &m, &t);              // M = 3(X^2 - Z^4) (a = -3)
+  f_mul(&t, &m, &m);              // M^2
+  f_sub(&x3, &t, &s);
+  f_sub(&x3, &x3, &s);            // X3 = M^2 - 2S
+  f_sub(&t, &s, &x3);
+  f_mul(&t, &m, &t);
+  f_add(&tmp, &yyyy, &yyyy);
+  f_add(&tmp, &tmp, &tmp);
+  f_add(&tmp, &tmp, &tmp);        // 8 Y^4
+  f_sub(&y3, &t, &tmp);           // Y3 = M(S - X3) - 8 Y^4
+  f_mul(&t, &a->y, &a->z);
+  f_add(&z3, &t, &t);             // Z3 = 2 Y Z
+  r->x = x3;
+  r->y = y3;
+  r->z = z3;
+}
+
+static void
+jadd(struct sm2_jpt *r, const struct sm2_jpt *p, const struct sm2_jpt *q)
+{
+  bn z1z1, z2z2, u1, u2, s1, s2, h, hh, hhh, rr, v, x3, y3, z3, t;
+
+  if (bn_is_zero(&p->z)) {
+    *r = *q;
+    return;
+  }
+  if (bn_is_zero(&q->z)) {
+    *r = *p;
+    return;
+  }
+  f_mul(&z1z1, &p->z, &p->z);
+  f_mul(&z2z2, &q->z, &q->z);
+  f_mul(&u1, &p->x, &z2z2);
+  f_mul(&u2, &q->x, &z1z1);
+  f_mul(&t, &q->z, &z2z2);
+  f_mul(&s1, &p->y, &t);
+  f_mul(&t, &p->z, &z1z1);
+  f_mul(&s2, &q->y, &t);
+  if (bn_cmp(&u1, &u2) == 0) {
+    if (bn_cmp(&s1, &s2) == 0) {
+      jdbl(r, p);
+    } else {
+      bn_zero(&r->x);
+      bn_zero(&r->y);
+      bn_zero(&r->z);
+    }
+    return;
+  }
+  f_sub(&h, &u2, &u1);
+  f_sub(&rr, &s2, &s1);
+  f_mul(&hh, &h, &h);
+  f_mul(&hhh, &h, &hh);
+  f_mul(&v, &u1, &hh);
+  f_mul(&t, &rr, &rr);
+  f_sub(&x3, &t, &hhh);
+  f_add(&t, &v, &v);
+  f_sub(&x3, &x3, &t);              // X3 = R^2 - H^3 - 2V
+  f_sub(&t, &v, &x3);
+  f_mul(&t, &rr, &t);
+  f_mul(&s1, &s1, &hhh);
+  f_sub(&y3, &t, &s1);              // Y3 = R(V - X3) - S1 H^3
+  f_mul(&t, &p->z, &q->z);
+  f_mul(&z3, &h, &t);               // Z3 = H Z1 Z2
+  r->x = x3;
+  r->y = y3;
+  r->z = z3;
+}
+
+// 标量乘：out = k * (px, py)，坐标均为 Montgomery 表示；仿射点的 Z=1。
+static void
+scalar_mul(struct sm2_jpt *out, const bn *k, const bn *px, const bn *py)
+{
+  struct sm2_jpt base, res;
+  int i;
+
+  base.x = *px;
+  base.y = *py;
+  base.z = SM2C.one_mont;
+  bn_zero(&res.x);
+  bn_zero(&res.y);
+  bn_zero(&res.z);
+  for (i = 255; i >= 0; i--) {
+    if (!bn_is_zero(&res.z))
+      jdbl(&res, &res);
+    if ((k->w[i / 32] >> (i % 32)) & 1)
+      jadd(&res, &res, &base);
+  }
+  *out = res;
+}
+
+static int
+jpt_to_affine(struct sm2_apt *out, const struct sm2_jpt *p)
+{
+  bn zi, zi2, zi3;
+
+  if (bn_is_zero(&p->z)) {
+    out->inf = 1;
+    return -1;
+  }
+  f_inv(&zi, &p->z);
+  f_mul(&zi2, &zi, &zi);
+  f_mul(&zi3, &zi2, &zi);
+  f_mul(&out->x, &p->x, &zi2);
+  f_mul(&out->y, &p->y, &zi3);
+  out->inf = 0;
+  return 0;
+}
+
+static int
+decode_pub(struct sm2_apt *out, const uchar pub[SEC_SM2_PUB_LEN])
+{
+  bn x, y, xx, yy, x3, ax, rhs, zero;
+
+  if (pub[0] != 0x04)
+    return -1;
+  bn_from_be(&x, pub + 1);
+  bn_from_be(&y, pub + 33);
+  if (bn_cmp(&x, &SM2C.p.m) >= 0 || bn_cmp(&y, &SM2C.p.m) >= 0)
+    return -1;
+  bn_zero(&zero);
+  if (bn_cmp(&x, &zero) == 0 && bn_cmp(&y, &zero) == 0)
+    return -1;
+  to_mont(&x, &x, &SM2C.p);
+  to_mont(&y, &y, &SM2C.p);
+  f_mul(&yy, &y, &y);
+  f_mul(&xx, &x, &x);
+  f_mul(&x3, &xx, &x);
+  f_mul(&ax, &SM2C.a_mont, &x);
+  f_add(&rhs, &x3, &ax);
+  f_add(&rhs, &rhs, &SM2C.b_mont);
+  if (bn_cmp(&yy, &rhs) != 0)
+    return -1;
+  out->x = x;
+  out->y = y;
+  out->inf = 0;
+  return 0;
+}
+
+// ---------------- SM2 签名/验签 ----------------
+
+static void
+compute_e(const uchar pub_x[32], const uchar pub_y[32], const uchar *msg,
+          uint msglen, uchar e[32])
+{
+  static const uchar id[16] = { '1', '2', '3', '4', '5', '6', '7', '8',
+                                '1', '2', '3', '4', '5', '6', '7', '8' };
+  uchar entl[2] = { 0x00, 0x80 }; // ENTL: ID 长度 16 字节 = 128 bit
+  struct sm3_ctx sc;
+  uchar za[32];
+
+  sm3_init(&sc);
+  sm3_update(&sc, entl, 2);
+  sm3_update(&sc, id, 16);
+  sm3_update(&sc, SM2C.a_be, 32);
+  sm3_update(&sc, SM2C.b_be, 32);
+  sm3_update(&sc, SM2C.gx_be, 32);
+  sm3_update(&sc, SM2C.gy_be, 32);
+  sm3_update(&sc, pub_x, 32);
+  sm3_update(&sc, pub_y, 32);
+  sm3_final(&sc, za);
+
+  sm3_init(&sc);
+  sm3_update(&sc, za, 32);
+  sm3_update(&sc, msg, msglen);
+  sm3_final(&sc, e);
+  sec_zero(za, sizeof(za));
+}
+
+int
+sm2_pub_from_priv(const uchar priv[SEC_SM2_PRIV_LEN],
+                  uchar pub[SEC_SM2_PUB_LEN])
+{
+  bn d, nx, ny;
+  struct sm2_jpt jp;
+  struct sm2_apt ap;
+
+  sm2_init();
+  bn_from_be(&d, priv);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0)
+    return -1;
+  scalar_mul(&jp, &d, &SM2C.gx_mont, &SM2C.gy_mont);
+  if (jpt_to_affine(&ap, &jp) != 0)
+    return -1;
+  from_mont(&nx, &ap.x, &SM2C.p);
+  from_mont(&ny, &ap.y, &SM2C.p);
+  pub[0] = 0x04;
+  bn_to_be(pub + 1, &nx);
+  bn_to_be(pub + 33, &ny);
+  return 0;
+}
+
+int
+sm2_keygen_from_seed(const uchar seed[32], uchar priv[SEC_SM2_PRIV_LEN],
+                     uchar pub[SEC_SM2_PUB_LEN])
+{
+  struct sm3_ctx sc;
+  uchar h[32];
+  bn d;
+
+  sm2_init();
+  sm3_init(&sc);
+  sm3_update(&sc, (const uchar *)"xv6-sm2-key", 11);
+  sm3_update(&sc, seed, 32);
+  sm3_final(&sc, h);
+  bn_from_be(&d, h);
+  if (bn_cmp(&d, &SM2C.n.m) >= 0)
+    bn_sub_raw(&d, &d, &SM2C.n.m);
+  if (bn_is_zero(&d))
+    bn_set_u32(&d, 1);
+  bn_to_be(priv, &d);
+  sec_zero(h, sizeof(h));
+  return sm2_pub_from_priv(priv, pub);
+}
+
+int
+sm2_sign(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *msg, uint msglen,
+         const uchar rand32[32], uchar sig[SEC_SM2_SIG_LEN])
+{
+  bn d, e, k, x1, r, s, t, inv, one, n1;
+  struct sm2_jpt jp;
+  struct sm2_apt ap;
+  uchar pub[SEC_SM2_PUB_LEN], e_bytes[32], h[32], hdata[33];
+  int ctr;
+
+  sm2_init();
+  bn_from_be(&d, priv);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0)
+    return -1;
+  if (sm2_pub_from_priv(priv, pub) != 0)
+    return -1;
+  compute_e(pub + 1, pub + 33, msg, msglen, e_bytes);
+  bn_from_be(&e, e_bytes);
+  if (bn_cmp(&e, &SM2C.n.m) >= 0)
+    bn_sub_raw(&e, &e, &SM2C.n.m);
+
+  n1 = SM2C.n.m;
+  n1.w[0] -= 1; // n - 1
+
+  for (ctr = 0; ctr < 256; ctr++) {
+    sec_copy(hdata, e_bytes, 32);
+    hdata[32] = (uchar)ctr;
+    hmac_sm3(rand32, 32, hdata, 33, h);
+    bn_from_be(&k, h);
+    if (bn_cmp(&k, &n1) >= 0)
+      bn_sub_raw(&k, &k, &n1);
+    bn_add_small(&k, 1); // k in [1, n-1]
+
+    scalar_mul(&jp, &k, &SM2C.gx_mont, &SM2C.gy_mont);
+    if (jpt_to_affine(&ap, &jp) != 0)
+      continue;
+    from_mont(&x1, &ap.x, &SM2C.p);
+    if (bn_cmp(&x1, &SM2C.n.m) >= 0)
+      bn_sub_raw(&x1, &x1, &SM2C.n.m);
+    mod_add(&r, &e, &x1, &SM2C.n);
+    if (bn_is_zero(&r))
+      continue;
+    mod_add(&t, &r, &k, &SM2C.n);
+    if (bn_is_zero(&t))
+      continue; // r + k == n
+
+    bn_set_u32(&one, 1);
+    mod_add(&t, &one, &d, &SM2C.n); // 1 + d
+    if (bn_is_zero(&t))
+      return -1;
+    {
+      bn exp, res, base;
+      int i;
+      exp = SM2C.n.m;
+      exp.w[0] -= 2;
+      bn_set_u32(&res, 1);
+      base = t;
+      for (i = 0; i < 256; i++) {
+        if ((exp.w[i / 32] >> (i % 32)) & 1)
+          mod_mul_normal(&res, &res, &base, &SM2C.n);
+        mod_mul_normal(&base, &base, &base, &SM2C.n);
+      }
+      inv = res;
+    }
+    mod_mul_normal(&t, &r, &d, &SM2C.n); // r*d
+    mod_sub(&t, &k, &t, &SM2C.n);      // k - r*d
+    mod_mul_normal(&s, &inv, &t, &SM2C.n); // s
+    if (bn_is_zero(&s))
+      continue;
+    bn_to_be(sig, &r);
+    bn_to_be(sig + 32, &s);
+    sec_zero(h, sizeof(h));
+    sec_zero(e_bytes, sizeof(e_bytes));
+    return 0;
+  }
+  return -1;
+}
+
+int
+sm2_verify(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg, uint msglen,
+           const uchar sig[SEC_SM2_SIG_LEN])
+{
+  bn r, s, e, t, x1, rr;
+  uchar e_bytes[32];
+  struct sm2_apt pubpt, ap;
+  struct sm2_jpt p1, p2, sum;
+
+  sm2_init();
+  if (decode_pub(&pubpt, pub) != 0)
+    return -1;
+  bn_from_be(&r, sig);
+  bn_from_be(&s, sig + 32);
+  if (bn_is_zero(&r) || bn_is_zero(&s) ||
+      bn_cmp(&r, &SM2C.n.m) >= 0 || bn_cmp(&s, &SM2C.n.m) >= 0)
+    return -1;
+  compute_e(pub + 1, pub + 33, msg, msglen, e_bytes);
+  bn_from_be(&e, e_bytes);
+  if (bn_cmp(&e, &SM2C.n.m) >= 0)
+    bn_sub_raw(&e, &e, &SM2C.n.m);
+  mod_add(&t, &r, &s, &SM2C.n);
+  if (bn_is_zero(&t))
+    return -1;
+  scalar_mul(&p1, &s, &SM2C.gx_mont, &SM2C.gy_mont);
+  scalar_mul(&p2, &t, &pubpt.x, &pubpt.y);
+  jadd(&sum, &p1, &p2);
+  if (jpt_to_affine(&ap, &sum) != 0)
+    return -1;
+  from_mont(&x1, &ap.x, &SM2C.p);
+  if (bn_cmp(&x1, &SM2C.n.m) >= 0)
+    bn_sub_raw(&x1, &x1, &SM2C.n.m);
+  mod_add(&rr, &e, &x1, &SM2C.n);
+  return bn_cmp(&rr, &r) == 0 ? 0 : -1;
+}
+
+int
+sm2_ecdh(const uchar priv[SEC_SM2_PRIV_LEN],
+         const uchar pub[SEC_SM2_PUB_LEN], uchar shared[32])
+{
+  bn d, sx;
+  struct sm2_apt pubpt, r;
+  struct sm2_jpt jp;
+
+  sm2_init();
+  bn_from_be(&d, priv);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0)
+    return -1;
+  if (decode_pub(&pubpt, pub) != 0)
+    return -1;
+  scalar_mul(&jp, &d, &pubpt.x, &pubpt.y);
+  if (jpt_to_affine(&r, &jp) != 0)
+    return -1;
+  from_mont(&sx, &r.x, &SM2C.p);
+  bn_to_be(shared, &sx);
+  return 0;
+}

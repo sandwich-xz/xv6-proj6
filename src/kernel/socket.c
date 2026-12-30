@@ -344,8 +344,8 @@ sock_read(struct sock *s, uint64 addr, int n, int nonblock)
 
   if (s == 0 || n <= 0)
     return -1;
-  if (n > ETH_MTU)
-    n = ETH_MTU; // stream reads may return short; callers loop
+  if (n > IP_REASM_MAX)
+    n = IP_REASM_MAX; // stream reads may return short; callers loop
   kbuf = kalloc();
   if (kbuf == 0)
     return -1;
@@ -394,7 +394,7 @@ sock_write(struct sock *s, uint64 addr, int n, int nonblock)
 
   if (s == 0 || n <= 0)
     return -1;
-  if (s->proto != 1 && n > ETH_MTU)
+  if (s->proto != 1 && n > UDP_MAX_PAYLOAD)
     return -1;
   kbuf = kalloc();
   if (kbuf == 0)

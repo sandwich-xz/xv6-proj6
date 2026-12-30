@@ -76,22 +76,30 @@ hs_recv(struct sec_io *io, uchar *msg, uint maxlen, uint *msglen)
 }
 
 static void
-derive_okm(const uchar psk[SEC_PSK_LEN], const uchar cr[SEC_RANDOM_LEN],
-           const uchar sr[SEC_RANDOM_LEN], const uchar ths[SEC_SM3_LEN],
-           uchar okm[OKM_LEN])
+derive_okm_ikm(const uchar *ikm, uint ikmlen, const uchar cr[SEC_RANDOM_LEN],
+               const uchar sr[SEC_RANDOM_LEN], const uchar ths[SEC_SM3_LEN],
+               const char *label, uchar okm[OKM_LEN])
 {
   uchar salt[64], prk[SEC_SM3_LEN], info[10 + SEC_SM3_LEN];
 
   sec_copy(salt, cr, SEC_RANDOM_LEN);
   sec_copy(salt + SEC_RANDOM_LEN, sr, SEC_RANDOM_LEN);
-  hkdf_sm3_extract(salt, sizeof(salt), psk, SEC_PSK_LEN, prk);
-  sec_copy(info, "xv6-sec-v1", 10);
+  hkdf_sm3_extract(salt, sizeof(salt), ikm, ikmlen, prk);
+  sec_copy(info, label, 10);
   sec_copy(info + 10, ths, SEC_SM3_LEN);
   hkdf_sm3_expand(prk, SEC_SM3_LEN, info, sizeof(info), okm, OKM_LEN);
 
   sec_zero(salt, sizeof(salt));
   sec_zero(prk, sizeof(prk));
   sec_zero(info, sizeof(info));
+}
+
+static void
+derive_okm(const uchar psk[SEC_PSK_LEN], const uchar cr[SEC_RANDOM_LEN],
+           const uchar sr[SEC_RANDOM_LEN], const uchar ths[SEC_SM3_LEN],
+           uchar okm[OKM_LEN])
+{
+  derive_okm_ikm(psk, SEC_PSK_LEN, cr, sr, ths, "xv6-sec-v1", okm);
 }
 
 static void
@@ -268,6 +276,181 @@ sec_handshake_server(struct sec_chan *c, struct sec_io *io,
   sec_zero(expect, sizeof(expect));
   sec_zero(ch, sizeof(ch));
   sec_zero(sh, sizeof(sh));
+  return SEC_OK;
+}
+
+// ---------------- SM2 套件握手（静态身份签名 + 临时 ECDH） ----------------
+//
+// CH: version(1) suite(2)=0xe002 client_random(32) client_eph_pub(65)         [msg 103]
+// SH: version(1) suite(2) server_random(32) server_eph_pub(65) server_sig(64) [msg 167]
+// CF: client_sig(64)                                                        [msg 67]
+//
+// 双方各自持有静态 SM2 私钥并预置对端静态公钥（演示程序用固定 demo 身份）。
+//   - 服务端签名 CH||SH前缀（206 字节，不含 server_sig 本身）
+//   - 客户端验签后用自身静态私钥签名完整 CH||SH（270 字节）
+//   - shared = x(client_eph_priv * server_eph_pub) = x(server_eph_priv * client_eph_pub)
+//   - THS = SM3(CH||SH)，OKM 由 HKDF-SM3(salt=随机数, IKM=shared, info="xv6-sec-v2"||THS) 派生
+int
+sec_handshake_client_sm2(struct sec_chan *c, struct sec_io *io,
+                         const uchar client_static_priv[SEC_SM2_PRIV_LEN],
+                         const uchar server_static_pub[SEC_SM2_PUB_LEN],
+                         const uchar client_random[SEC_RANDOM_LEN])
+{
+  static uchar ch[103], sh[167], trans[270], okm[OKM_LEN], ths[SEC_SM3_LEN];
+  static uchar eph_seed[32], eph_priv[32], eph_pub[SEC_SM2_PUB_LEN];
+  static uchar sig[SEC_SM2_SIG_LEN], rand_sign[32], shared[32];
+  uchar cf[67];
+  struct sm3_ctx sc;
+  uint msglen;
+  int r;
+
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 ||
+      client_static_priv == 0 || server_static_pub == 0 ||
+      client_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  hmac_sm3(client_random, 32, (const uchar *)"xv6-sm2-eph", 11, eph_seed);
+  if (sm2_keygen_from_seed(eph_seed, eph_priv, eph_pub) != 0)
+    return SEC_ERR_AUTH;
+
+  ch[0] = SEC_HS_CLIENT_HELLO;
+  sec_put_be16(ch + 1, 100);
+  ch[3] = SEC_PROTO_VERSION;
+  sec_put_be16(ch + 4, SEC_SUITE_SM2_SM4_GCM_SM3);
+  sec_copy(ch + 6, client_random, SEC_RANDOM_LEN);
+  sec_copy(ch + 38, eph_pub, SEC_SM2_PUB_LEN);
+  r = io_write_all(io, ch, sizeof(ch));
+  if (r != SEC_OK)
+    return r;
+
+  r = hs_recv(io, sh, sizeof(sh), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(sh) || sh[0] != SEC_HS_SERVER_HELLO ||
+      sh[3] != SEC_PROTO_VERSION ||
+      sec_get_be16(sh + 4) != SEC_SUITE_SM2_SM4_GCM_SM3)
+    return SEC_ERR_FORMAT;
+
+  // 服务端签名覆盖 CH || SH 前缀（到 server_eph_pub 为止，共 206 字节）
+  sec_copy(trans, ch, 103);
+  sec_copy(trans + 103, sh, 103);
+  if (sm2_verify(server_static_pub, trans, 206, sh + 103) != 0)
+    return SEC_ERR_AUTH;
+
+  if (sm2_ecdh(eph_priv, sh + 38, shared) != 0)
+    return SEC_ERR_AUTH;
+
+  // 客户端签名覆盖完整 CH||SH
+  sec_copy(trans, ch, 103);
+  sec_copy(trans + 103, sh, sizeof(sh));
+  sm3_init(&sc);
+  sm3_update(&sc, trans, sizeof(trans));
+  sm3_final(&sc, ths);
+
+  hmac_sm3(client_random, 32, (const uchar *)"xv6-sm2-sign", 12, rand_sign);
+  if (sm2_sign(client_static_priv, trans, sizeof(trans), rand_sign, sig) != 0)
+    return SEC_ERR_AUTH;
+  cf[0] = SEC_HS_CLIENT_FINISHED;
+  sec_put_be16(cf + 1, SEC_SM2_SIG_LEN);
+  sec_copy(cf + 3, sig, SEC_SM2_SIG_LEN);
+  r = io_write_all(io, cf, sizeof(cf));
+  if (r != SEC_OK)
+    return r;
+
+  derive_okm_ikm(shared, 32, client_random, sh + 6, ths, "xv6-sec-v2", okm);
+  install_keys(c, okm, 1);
+
+  sec_zero(eph_seed, sizeof(eph_seed));
+  sec_zero(eph_priv, sizeof(eph_priv));
+  sec_zero(shared, sizeof(shared));
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(trans, sizeof(trans));
+  sec_zero(rand_sign, sizeof(rand_sign));
+  sec_zero(sig, sizeof(sig));
+  sec_zero(cf, sizeof(cf));
+  return SEC_OK;
+}
+
+int
+sec_handshake_server_sm2(struct sec_chan *c, struct sec_io *io,
+                         const uchar server_static_priv[SEC_SM2_PRIV_LEN],
+                         const uchar client_static_pub[SEC_SM2_PUB_LEN],
+                         const uchar server_random[SEC_RANDOM_LEN])
+{
+  static uchar ch[103], sh[167], trans[270], okm[OKM_LEN], ths[SEC_SM3_LEN];
+  static uchar eph_seed[32], eph_priv[32], eph_pub[SEC_SM2_PUB_LEN];
+  static uchar sig[SEC_SM2_SIG_LEN], rand_sign[32], shared[32];
+  uchar cf[67];
+  struct sm3_ctx sc;
+  uint msglen;
+  int r;
+
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 ||
+      server_static_priv == 0 || client_static_pub == 0 ||
+      server_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  r = hs_recv(io, ch, sizeof(ch), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(ch) || ch[0] != SEC_HS_CLIENT_HELLO ||
+      ch[3] != SEC_PROTO_VERSION ||
+      sec_get_be16(ch + 4) != SEC_SUITE_SM2_SM4_GCM_SM3)
+    return SEC_ERR_FORMAT;
+
+  hmac_sm3(server_random, 32, (const uchar *)"xv6-sm2-eph", 11, eph_seed);
+  if (sm2_keygen_from_seed(eph_seed, eph_priv, eph_pub) != 0)
+    return SEC_ERR_AUTH;
+
+  sh[0] = SEC_HS_SERVER_HELLO;
+  sec_put_be16(sh + 1, 164);
+  sh[3] = SEC_PROTO_VERSION;
+  sec_put_be16(sh + 4, SEC_SUITE_SM2_SM4_GCM_SM3);
+  sec_copy(sh + 6, server_random, SEC_RANDOM_LEN);
+  sec_copy(sh + 38, eph_pub, SEC_SM2_PUB_LEN);
+
+  sec_copy(trans, ch, 103);
+  sec_copy(trans + 103, sh, 103);
+  hmac_sm3(server_random, 32, (const uchar *)"xv6-sm2-sign", 12, rand_sign);
+  if (sm2_sign(server_static_priv, trans, 206, rand_sign, sig) != 0)
+    return SEC_ERR_AUTH;
+  sec_copy(sh + 103, sig, SEC_SM2_SIG_LEN);
+  r = io_write_all(io, sh, sizeof(sh));
+  if (r != SEC_OK)
+    return r;
+
+  if (sm2_ecdh(eph_priv, ch + 38, shared) != 0)
+    return SEC_ERR_AUTH;
+
+  r = hs_recv(io, cf, sizeof(cf), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(cf) || cf[0] != SEC_HS_CLIENT_FINISHED)
+    return SEC_ERR_FORMAT;
+
+  sec_copy(trans, ch, 103);
+  sec_copy(trans + 103, sh, sizeof(sh));
+  if (sm2_verify(client_static_pub, trans, sizeof(trans), cf + 3) != 0)
+    return SEC_ERR_AUTH;
+  sm3_init(&sc);
+  sm3_update(&sc, trans, sizeof(trans));
+  sm3_final(&sc, ths);
+
+  derive_okm_ikm(shared, 32, ch + 6, server_random, ths, "xv6-sec-v2", okm);
+  install_keys(c, okm, 0);
+
+  sec_zero(eph_seed, sizeof(eph_seed));
+  sec_zero(eph_priv, sizeof(eph_priv));
+  sec_zero(shared, sizeof(shared));
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(trans, sizeof(trans));
+  sec_zero(rand_sign, sizeof(rand_sign));
+  sec_zero(sig, sizeof(sig));
+  sec_zero(cf, sizeof(cf));
   return SEC_OK;
 }
 

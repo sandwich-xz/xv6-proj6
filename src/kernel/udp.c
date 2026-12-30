@@ -74,12 +74,12 @@ udp_input(uchar *p, uint len, uchar *iphdr)
 int
 udp_send(ushort sport, uint dst, ushort dport, uchar *data, uint len)
 {
-  static uchar pkt[ETH_MTU];
+  static uchar pkt[IP_REASM_MAX];
   uint ulen = 8 + len;
   uint sum;
   int r;
 
-  if (ulen > ETH_MTU - 20)
+  if (ulen > IP_REASM_MAX - 20)
     return -1;
 
   acquire(&net_udptx_lock);

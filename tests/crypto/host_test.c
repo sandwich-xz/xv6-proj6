@@ -185,6 +185,75 @@ test_sm4(void)
 }
 
 static void
+test_sm2(void)
+{
+  uchar priv[32], pub[65], sig[64], rnd[32], msg[14];
+  uchar seed[32], kpriv[32], kpub[65], pub2[65];
+  uchar privc[32], privs[32], pubc[65], pubs[65], sh1[32], sh2[32];
+  int i;
+
+  memcpy(msg, "message digest", 14);
+  hex2bin("3945208F7B2144B13F36E38AC6D39F95889393692860B51A42FB81EF4DF7C5B8",
+          priv, 32);
+  check_int("SM2 pub_from_priv (GM/T vector)",
+            sm2_pub_from_priv(priv, pub) == 0);
+  check_hex("SM2 pub", pub, 65,
+            "04"
+            "09f9df311e5421a150dd7d161e4bc5c672179fad1833fc076bb08ff356f35020"
+            "ccea490ce26775a52dc6ea718cc1aa600aed05fbf35e084a6632f6072da9ad13");
+
+  for (i = 0; i < 32; i++)
+    seed[i] = (uchar)i;
+  check_int("SM2 keygen_from_seed", sm2_keygen_from_seed(seed, kpriv, kpub) == 0);
+  check_hex("SM2 keygen priv", kpriv, 32,
+            "8b30adf90c16b9e3c1a777b7d4009a41f6aab319bb829ec745d92c5addf1fd76");
+  check_hex("SM2 keygen pub", kpub, 65,
+            "04"
+            "4b7892ce5794d27cd1152cf861c69ec09538168cc9ccfd9bf4e49416d2311b13"
+            "4273f4aac175bda811d0b6a414b2b5f77cbe5fbe50f6ccefa509079fdaeabfd5");
+
+  for (i = 0; i < 32; i++)
+    rnd[i] = (uchar)i;
+  check_int("SM2 sign (deterministic rand)",
+            sm2_sign(priv, msg, 14, rnd, sig) == 0);
+  check_hex("SM2 signature", sig, 64,
+            "d09e3996ce7f03952f4b06434619815e4b12a155ece41eebf3755e734a292a00"
+            "3ac2ae8b914be5a254907dfe2eff354cc66147a366a55922bcc40dfe24fb315d");
+  check_int("SM2 verify own", sm2_verify(pub, msg, 14, sig) == 0);
+  check_int("SM2 rejects tampered message",
+            sm2_verify(pub, (const uchar *)"message digesT", 14, sig) != 0);
+  sig[0] ^= 0x01;
+  check_int("SM2 rejects tampered signature", sm2_verify(pub, msg, 14, sig) != 0);
+  sig[0] ^= 0x01;
+  sm2_pub_from_priv(kpriv, pub2);
+  check_int("SM2 rejects wrong public key", sm2_verify(pub2, msg, 14, sig) != 0);
+  pub[64] ^= 0x01;
+  check_int("SM2 rejects invalid public point",
+            sm2_verify(pub, msg, 14, sig) != 0);
+
+  hex2bin("1111111111111111111111111111111111111111111111111111111111111111",
+          privc, 32);
+  hex2bin("2222222222222222222222222222222222222222222222222222222222222222",
+          privs, 32);
+  check_int("SM2 pub_c", sm2_pub_from_priv(privc, pubc) == 0);
+  check_int("SM2 pub_s", sm2_pub_from_priv(privs, pubs) == 0);
+  check_hex("SM2 ECDH pub_c", pubc, 65,
+            "04"
+            "852611f744af045689dcfbf4c0437730d2d2de332ab7f0fc02769c5fab8a8943"
+            "7d9384f19ab882ed668a28936db92475aa79aef8690ee36f6fb77c69b9b571f8");
+  check_hex("SM2 ECDH pub_s", pubs, 65,
+            "04"
+            "4467e6043f38645e740050f3d6c9d6a0bf6b13d3b57892842be9b75cca3ce88"
+            "4f0b5c27a16795142fa467fe6818cdb393c95f8e17d28f7e0a6557bbea8d65034");
+  check_int("SM2 ECDH both sides",
+            sm2_ecdh(privc, pubs, sh1) == 0 &&
+            sm2_ecdh(privs, pubc, sh2) == 0);
+  check_hex("SM2 ECDH shared", sh1, 32,
+            "50c3e8e30646e0b9d10d329afce30ec522c51a72ed1641d896da4319d9fbbb59");
+  check_int("SM2 ECDH agreed", memcmp(sh1, sh2, 32) == 0);
+}
+
+static void
 test_gcm(void)
 {
   uchar key[16], nonce[12], aad[64], pt[128], ct[128], tag[16], back[128];
@@ -559,10 +628,94 @@ run_session(const uchar *cpsk, const uchar *spsk, int expect_ok)
   }
 }
 
+static int
+run_sm2_session(const uchar *cpriv, const uchar *spub, const uchar *spriv,
+                const uchar *cpub, int expect_ok)
+{
+  int sv[2], pid, status;
+
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)
+    return -1;
+  pid = fork();
+  if (pid == 0) {
+    struct sec_io io;
+    struct sec_chan ch;
+    uchar crnd[32], rbuf[16];
+    int r, n, fd = sv[1];
+
+    close(sv[0]);
+    for (r = 0; r < 32; r++)
+      crnd[r] = (uchar)r;
+    io.ctx = (void *)(long)fd;
+    io.read = host_fd_read;
+    io.write = host_fd_write;
+    r = sec_handshake_client_sm2(&ch, &io, cpriv, spub, crnd);
+    if (!expect_ok) {
+      sec_destroy(&ch);
+      close(fd);
+      _exit(r != SEC_OK ? 0 : 1);
+    }
+    if (r != SEC_OK)
+      _exit(2);
+    if (sec_send(&ch, &io, (const uchar *)"ping", 4) != SEC_OK)
+      _exit(3);
+    n = sec_recv(&ch, &io, rbuf, sizeof(rbuf));
+    if (n != 4 || memcmp(rbuf, "pong", 4) != 0)
+      _exit(4);
+    n = sec_recv(&ch, &io, rbuf, sizeof(rbuf));
+    if (n != 0)
+      _exit(5);
+    sec_destroy(&ch);
+    close(fd);
+    _exit(0);
+  }
+  close(sv[1]);
+  {
+    struct sec_io io;
+    struct sec_chan ch;
+    uchar srnd[32], rbuf[16];
+    int r, n, i, fd = sv[0];
+
+    for (i = 0; i < 32; i++)
+      srnd[i] = (uchar)(0x80 + i);
+    io.ctx = (void *)(long)fd;
+    io.read = host_fd_read;
+    io.write = host_fd_write;
+    r = sec_handshake_server_sm2(&ch, &io, spriv, cpub, srnd);
+    if (!expect_ok) {
+      sec_destroy(&ch);
+      close(fd);
+      wait(&status);
+      return (r != SEC_OK && status == 0) ? 0 : -1;
+    }
+    if (r != SEC_OK) {
+      close(fd);
+      wait(&status);
+      return -1;
+    }
+    n = sec_recv(&ch, &io, rbuf, sizeof(rbuf));
+    if (n != 4 || memcmp(rbuf, "ping", 4) != 0) {
+      sec_destroy(&ch);
+      close(fd);
+      wait(&status);
+      return -1;
+    }
+    r = sec_send(&ch, &io, (const uchar *)"pong", 4);
+    if (r == SEC_OK)
+      r = sec_close(&ch, &io);
+    sec_destroy(&ch);
+    close(fd);
+    wait(&status);
+    return (r == SEC_OK && status == 0) ? 0 : -1;
+  }
+}
+
 static void
 test_handshake(void)
 {
   uchar psk[32], bad[32];
+  uchar cseed[32], sseed[32];
+  uchar cpriv[32], cpub[65], spriv[32], spub[65];
   int i;
 
   setup_fields_from_demo(psk);
@@ -574,6 +727,17 @@ test_handshake(void)
             run_session(psk, psk, 1) == 0);
   check_int("handshake rejects wrong PSK (both sides)",
             run_session(bad, psk, 0) == 0);
+
+  for (i = 0; i < 32; i++) {
+    cseed[i] = (uchar)i;
+    sseed[i] = (uchar)(0x40 + i);
+  }
+  sm2_keygen_from_seed(cseed, cpriv, cpub);
+  sm2_keygen_from_seed(sseed, spriv, spub);
+  check_int("SM2 handshake + data + close_notify (socketpair)",
+            run_sm2_session(cpriv, spub, spriv, cpub, 1) == 0);
+  check_int("SM2 handshake rejects wrong server pubkey",
+            run_sm2_session(cpriv, cpub, spriv, cpub, 0) == 0);
 }
 
 int
@@ -586,6 +750,7 @@ main(void)
   test_sm3();
   test_hmac_hkdf();
   test_sm4();
+  test_sm2();
   test_gcm();
   test_record();
   test_handshake();

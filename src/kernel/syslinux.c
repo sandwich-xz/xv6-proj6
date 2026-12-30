@@ -14,6 +14,7 @@
 #include "fs.h"
 #include "file.h"
 #include "socket.h"
+#include "net.h"
 
 extern uint64 sys_unlink(void);
 
@@ -1719,7 +1720,7 @@ sys_linux(uint64 num)
     struct file *f = lfd(a0);
     uint ip = 0;
     ushort port = 0;
-    static uchar kbuf[2048];
+    static uchar kbuf[IP_REASM_MAX];
     int n;
 
     if (f == 0 || f->type != FD_SOCK)
@@ -1814,7 +1815,7 @@ sys_linux(uint64 num)
   case L_recvmsg: { // 212
     struct file *f = lfd(a0);
     uint64 mh[7], iov[2];
-    static uchar kbuf[2048];
+    static uchar kbuf[IP_REASM_MAX];
     uint srcip = 0;
     ushort sport = 0;
     int n, nb;

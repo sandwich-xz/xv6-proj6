@@ -10,6 +10,11 @@
 #define ETH_HDR_LEN 14
 #define ETH_MTU 1500
 
+// 本栈实现的最小 IPv4 分片/重组上限：完整 IP 报文最大 4096 字节
+// （UDP 载荷最大 4096-20-8 = 4068 字节）。超过此上限的 UDP 报文不支持。
+#define IP_REASM_MAX 4096
+#define UDP_MAX_PAYLOAD (IP_REASM_MAX - 28)
+
 #define ETH_ARP 0x0806
 #define ETH_IP  0x0800
 

@@ -313,6 +313,7 @@ $(FAT32IMG): mkfs/mkfat32 $K/param.h
 SEC_OBJS = \
 	$U/libsec/sm3.o \
 	$U/libsec/sm4.o \
+	$U/libsec/sm2.o \
 	$U/libsec/sec.o
 
 $U/_secclient: $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)

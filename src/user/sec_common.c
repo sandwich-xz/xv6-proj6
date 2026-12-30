@@ -106,3 +106,21 @@ sec_demo_psk(void)
   };
   return psk;
 }
+
+// 演示用 SM2 静态身份（预置密钥对，无证书）。真实部署应替换为各自独立密钥，
+// 并通过可信渠道预置对端公钥。
+void
+sec_demo_sm2_identity(int is_server, uchar priv[SEC_SM2_PRIV_LEN],
+                      uchar pub[SEC_SM2_PUB_LEN])
+{
+  static const char *client_label = "xv6-sec-demo-client-sm2";
+  static const char *server_label = "xv6-sec-demo-server-sm2";
+  const char *label = is_server ? server_label : client_label;
+  uchar seed[32];
+  int i;
+
+  sm3_hash((const uchar *)label, strlen(label), seed);
+  sm2_keygen_from_seed(seed, priv, pub);
+  for (i = 0; i < 32; i++)
+    seed[i] = 0;
+}

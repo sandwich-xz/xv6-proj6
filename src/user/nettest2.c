@@ -3,9 +3,9 @@
 // P23 传输层修复自测：
 //   [1] 同端口 TCP 回显连续两轮（监听 TCB 释放 + 二次 bind/listen + close/FIN）
 //   [2] 客户端 write 后 close：服务端 read 先拿到数据，再拿到 EOF(0)（不是 -4）
-//   [3] UDP 环回 1472 字节大载荷逐字节校验
+//   [3] UDP 环回 1472/4000/4068 字节大载荷逐字节校验（IP 分片/重组）
 //   [4] 冷 ARP：connect 到未解析地址不再瞬时返回 -1（阻塞等待 SYN 超时）
-//   udpecho 模式：监听 UDP 7777，供宿主机发起 1458/1459/1472 字节回显测试
+//   udpecho 模式：监听 UDP 7777，供宿主机发起 1458/1459/1472/2000/4068 字节回显测试
 #include "kernel/types.h"
 #include "kernel/stat.h"
 #include "user/user.h"
@@ -13,8 +13,8 @@
 #define LOCAL_IP 0x0a00020f // 10.0.2.15
 #define COLD_IP 0x0a000203  // 10.0.2.3（启动时不在 ARP 表）
 
-static char ubuf[1500];
-static char utx[1472];
+static char ubuf[4096];
+static char utx[4068];
 
 static int
 tcp_round(int port, int round)
@@ -152,7 +152,8 @@ server_eof_test(int port)
 static int
 udp_big_test(int port)
 {
-  int fd, n, i, ip = 0, p = 0;
+  static const int sizes[] = { 1472, 4000, 4068 };
+  int fd, n, i, j, ip = 0, p = 0, sz;
 
   fd = socket(2, 2, 0);
   if (fd < 0)
@@ -162,25 +163,28 @@ udp_big_test(int port)
     close(fd);
     return -1;
   }
-  for (i = 0; i < 1472; i++)
-    utx[i] = (char)((i * 7 + 3) & 0xff);
-  if (sendto(fd, LOCAL_IP, port, utx, 1472) < 0) {
-    printf("nettest2: udp sendto(1472) fail\n");
-    close(fd);
-    return -1;
-  }
-  n = recvfrom(fd, ubuf, sizeof(ubuf), &ip, &p);
-  if (n != 1472) {
-    printf("nettest2: udp recv n=%d (want 1472)\n", n);
-    close(fd);
-    return -1;
-  }
-  for (i = 0; i < 1472; i++)
-    if (ubuf[i] != utx[i]) {
-      printf("nettest2: udp data mismatch at %d\n", i);
+  for (j = 0; j < (int)(sizeof(sizes) / sizeof(sizes[0])); j++) {
+    sz = sizes[j];
+    for (i = 0; i < sz; i++)
+      utx[i] = (char)((i * 7 + 3) & 0xff);
+    if (sendto(fd, LOCAL_IP, port, utx, sz) != sz) {
+      printf("nettest2: udp sendto(%d) fail\n", sz);
       close(fd);
       return -1;
     }
+    n = recvfrom(fd, ubuf, sizeof(ubuf), &ip, &p);
+    if (n != sz) {
+      printf("nettest2: udp recv n=%d (want %d)\n", n, sz);
+      close(fd);
+      return -1;
+    }
+    for (i = 0; i < sz; i++)
+      if (ubuf[i] != utx[i]) {
+        printf("nettest2: udp data mismatch size=%d at %d\n", sz, i);
+        close(fd);
+        return -1;
+      }
+  }
   close(fd);
   return 0;
 }
@@ -220,7 +224,7 @@ udpecho_mode(void)
     return 1;
   }
   printf("udpecho: ready on 7777\n");
-  for (i = 0; i < 3; i++) {
+  for (i = 0; i < 5; i++) {
     n = recvfrom(fd, ubuf, sizeof(ubuf), &ip, &port);
     if (n <= 0) {
       printf("udpecho: recv %d\n", n);
@@ -232,7 +236,7 @@ udpecho_mode(void)
   }
   printf("udpecho: done %d packets\n", i);
   close(fd);
-  return i == 3 ? 0 : 1;
+  return i == 5 ? 0 : 1;
 }
 
 int
@@ -261,7 +265,7 @@ main(int argc, char **argv)
 
   total++;
   if (udp_big_test(8668) == 0) {
-    printf("nettest2: [3] UDP loopback 1472 bytes OK\n");
+    printf("nettest2: [3] UDP loopback 1472/4000/4068 bytes OK\n");
     pass++;
   } else {
     printf("nettest2: [3] FAIL UDP 1472\n");
