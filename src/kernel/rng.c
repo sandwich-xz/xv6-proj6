@@ -17,6 +17,8 @@ static uint32 rng_ctr;
 static uchar rng_buf[64];
 static uint rng_off = 64;
 
+int virtio_rng_read(uchar *out, uint len);
+
 static uint32
 rng_rotl(uint32 x, int n)
 {
@@ -100,9 +102,9 @@ rng_time(void)
 void
 rng_init(void)
 {
-  uchar seed[64], block[64];
+  uchar seed[64], block[64], hw[32];
   uint64 acc;
-  int i, j;
+  int i, j, have_hw = 0;
 
   initlock(&rng_lock, "rng");
   for (i = 0; i < 8; i++) {
@@ -117,6 +119,15 @@ rng_init(void)
     for (j = 0; j < 8; j++)
       seed[8 * i + j] = (uchar)(acc >> (8 * j));
   }
+  // 可选硬件熵：QEMU 命令行加 virtio-rng 设备时混入 32 字节设备随机数；
+  // 官方布局没有该设备时保持原启动期计时种子（演示级）。
+  if (virtio_rng_read(hw, sizeof(hw)) == (int)sizeof(hw)) {
+    for (i = 0; i < 32; i++)
+      seed[i] ^= hw[i];
+    have_hw = 1;
+  }
+  for (i = 0; i < 32; i++)
+    hw[i] = 0;
   chacha_block(seed, 0, block);
   for (i = 0; i < 32; i++)
     rng_key[i] = (uchar)(block[i] ^ seed[32 + i]);
@@ -127,6 +138,8 @@ rng_init(void)
     block[i] = 0;
   }
   rng_ready = 1;
+  if (have_hw)
+    printf("rng: seeded from virtio-rng\n");
 }
 
 void

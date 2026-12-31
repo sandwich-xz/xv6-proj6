@@ -5,6 +5,7 @@ ARCH ?= riscv
 COMMON_OBJS = \
   $K/console.o \
   $K/rng.o \
+  $K/virtio_rng.o \
   $K/ksm4.o \
   $K/printf.o \
   $K/uart.o \
@@ -72,8 +73,9 @@ ARCH_OBJS = \
   $K/arch/loongarch/hal.o \
   $K/arch/loongarch/apic.o \
   $K/arch/loongarch/extioi.o \
-  $K/arch/loongarch/virtio_pci.o \
+$K/arch/loongarch/virtio_pci.o \
   $K/arch/loongarch/virtio_net_pci.o \
+  $K/arch/loongarch/virtio_rng_pci.o \
   $K/virtio_disk.o
 KERNEL_LD = $K/arch/loongarch/kernel.ld
 USER_LD = $K/arch/loongarch/user.ld
