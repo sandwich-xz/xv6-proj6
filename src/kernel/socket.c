@@ -27,12 +27,16 @@
 #define KSEC_HDR_LEN 4
 #define KSEC_TAG_LEN 16
 #define KSEC_NONCE_LEN 12
+#define KSEC_CIPHER_SM4 0
+#define KSEC_CIPHER_AES128 1
+#define KSEC_CIPHER_CHACHA20 2
 
 struct socksec {
-  uchar txkey[16];
-  uchar rxkey[16];
+  uchar txkey[32];
+  uchar rxkey[32];
   uchar txiv[4];
   uchar rxiv[4];
+  int cipher;
   uint64 txseq;
   uint64 rxseq;
   int rxlen;
@@ -82,12 +86,50 @@ ksec_put64(uchar *p, uint64 v)
   net_put32(p + 4, (uint32)v);
 }
 
+static int
+ksec_aead_encrypt(struct socksec *k, const uchar *nonce, const uchar *aad,
+                  uint alen, const uchar *pt, uint ptlen, uchar *ct,
+                  uchar *tag)
+{
+  switch (k->cipher) {
+  case KSEC_CIPHER_SM4:
+    return sm4_gcm_encrypt(k->txkey, nonce, aad, alen, pt, ptlen, ct, tag);
+  case KSEC_CIPHER_AES128:
+    return aes128_gcm_encrypt(k->txkey, nonce, aad, alen, pt, ptlen, ct, tag);
+  case KSEC_CIPHER_CHACHA20:
+    return chacha20_poly1305_encrypt(k->txkey, nonce, aad, alen, pt, ptlen,
+                                     ct, tag);
+  default:
+    return -1;
+  }
+}
+
+static int
+ksec_aead_decrypt(struct socksec *k, const uchar *nonce, const uchar *aad,
+                  uint alen, const uchar *ct, uint ctlen, const uchar *tag,
+                  uchar *pt)
+{
+  switch (k->cipher) {
+  case KSEC_CIPHER_SM4:
+    return sm4_gcm_decrypt(k->rxkey, nonce, aad, alen, ct, ctlen, tag, pt);
+  case KSEC_CIPHER_AES128:
+    return aes128_gcm_decrypt(k->rxkey, nonce, aad, alen, ct, ctlen, tag, pt);
+  case KSEC_CIPHER_CHACHA20:
+    return chacha20_poly1305_decrypt(k->rxkey, nonce, aad, alen, ct, ctlen,
+                                     tag, pt);
+  default:
+    return -1;
+  }
+}
+
 int
-sock_sec_enable(struct sock *s, const uchar *params)
+sock_sec_enable(struct sock *s, const uchar *params, int len)
 {
   struct socksec *k;
 
   if (s == 0 || params == 0 || s->proto != 1 || s->tcb == 0)
+    return -1;
+  if (len != 40 && len != 76)
     return -1;
   if (sizeof(struct socksec) > PGSIZE)
     return -1;
@@ -101,10 +143,26 @@ sock_sec_enable(struct sock *s, const uchar *params)
     kfree(k);
     return -1;
   }
-  memmove(k->txkey, params, 16);
-  memmove(k->rxkey, params + 16, 16);
-  memmove(k->txiv, params + 32, 4);
-  memmove(k->rxiv, params + 36, 4);
+  if (len == 40) {
+    k->cipher = KSEC_CIPHER_SM4;
+    memmove(k->txkey, params, 16);
+    memmove(k->rxkey, params + 16, 16);
+    memmove(k->txiv, params + 32, 4);
+    memmove(k->rxiv, params + 36, 4);
+  } else {
+    uint32 c = (uint32)params[0] | ((uint32)params[1] << 8) |
+               ((uint32)params[2] << 16) | ((uint32)params[3] << 24);
+    if (c > 2) {
+      release(&s->lock);
+      kfree(k);
+      return -1;
+    }
+    k->cipher = (int)c;
+    memmove(k->txkey, params + 4, 32);
+    memmove(k->rxkey, params + 36, 32);
+    memmove(k->txiv, params + 68, 4);
+    memmove(k->rxiv, params + 72, 4);
+  }
   s->sec = k;
   release(&s->lock);
   return 0;
@@ -132,8 +190,9 @@ sock_sec_write(struct sock *s, uint64 addr, int n, int nonblock)
     net_put16(k->txbuf + 2, chunk);
     memmove(nonce, k->txiv, 4);
     ksec_put64(nonce + 4, k->txseq);
-    sm4_gcm_encrypt(k->txkey, nonce, k->txbuf, 4, k->txbuf + 4, chunk,
-                    k->txbuf + 4, k->txbuf + 4 + chunk);
+    if (ksec_aead_encrypt(k, nonce, k->txbuf, 4, k->txbuf + 4, chunk,
+                          k->txbuf + 4, k->txbuf + 4 + chunk) != 0)
+      return off > 0 ? (int)off : -1;
     r = tcp_send(s->tcb, k->txbuf, 4 + chunk + 16, nonblock);
     if (r < 0)
       return off > 0 ? (int)off : r;
@@ -214,8 +273,8 @@ sock_sec_read(struct sock *s, uint64 addr, int n, int nonblock)
 
     memmove(nonce, k->rxiv, 4);
     ksec_put64(nonce + 4, k->rxseq);
-    if (sm4_gcm_decrypt(k->rxkey, nonce, k->rxbuf, 4, k->rxbuf + 4, len,
-                        k->rxbuf + 4 + len, k->rxbuf + 4) != 0)
+    if (ksec_aead_decrypt(k, nonce, k->rxbuf, 4, k->rxbuf + 4, len,
+                          k->rxbuf + 4 + len, k->rxbuf + 4) != 0)
       return -1;
     k->rxseq++;
     k->rxlen = 0;
@@ -296,8 +355,7 @@ sock_free(struct sock *s)
       net_put16(rec + 2, 0);
       memmove(nonce, k->txiv, 4);
       ksec_put64(nonce + 4, k->txseq);
-      sm4_gcm_encrypt(k->txkey, nonce, rec, KSEC_HDR_LEN, 0, 0, rec + 4,
-                      rec + 4);
+      ksec_aead_encrypt(k, nonce, rec, KSEC_HDR_LEN, 0, 0, rec + 4, rec + 4);
       if (tcp_send(s->tcb, rec, sizeof(rec), 1) == (int)sizeof(rec))
         k->txseq++;
     }

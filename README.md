@@ -90,6 +90,7 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | 国密安全通道（P24） | SM2 公钥/签名/ECDH 通过 GM/T 向量与 gmssl 交叉校验；宿主机 **79/79**；双架构 `sectest` **5/5**（PSK 正/反、SM2-ECDHE 正/错公钥）；`secserver`/`secclient` 默认 SM2-ECDHE 回显与 close_notify 正常 |
 | 内核安全 socket（P25） | 新增 `SYS_socksec=34`：用户态 SM2/PSK 握手后把 tx/rx 密钥装入内核，内核 SM4-GCM 记录层对 `read/write` 自动加解密；双架构 `ksectest` **2/2 PASS**（正例回显 + 错流量密钥拒绝），原 socket/官方网络测例无回归；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 | 密码学补全（P26） | SM2 公钥加密/解密（C1\|\|C3\|\|C2，gmssl 交叉验证）；SHA-256/HMAC/HKDF、AES-128-GCM、ChaCha20-Poly1305 与两套 PSK 国际套件；内核 socksec close_notify；宿主机 **112/112**、双架构 `sectest` **7/7**、`ksectest` **2/2**；官方裁剪盘 22/22 success |
+| 内核多套件（P27） | 内核 `socksec` 扩展到 AES-128-GCM 与 ChaCha20-Poly1305（76 字节参数含 cipher；兼容旧 40 字节 SM4 参数）；内核 close_notify 同步支持三种 AEAD；双架构 `ksectest` **4/4 PASS**；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 | 内核随机数（P22） | `/dev/urandom` 与 Linux `getrandom` 改走 ChaCha20 DRBG，TCP ISS 用 `rng_u32()`；QEMU 无 virtio-rng，当前为演示级熵源 |
 | 传输层 P23/P24 修复 | FIN/EOF/accept-state/SIGCHLD、TCB 回收与二次 bind、帧长 1458→1472、冷 ARP 待发、LoongArch 构建解耦；P24 新增 IPv4 分片/重组，UDP 载荷上限提升至 **4068 B**（>4068 仍不支持）。`nettest2` 双架构 4/4（1472/4000/4068B）；宿主机 UDP 1458/1459/1472/2000/4068 回显 5/5；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 
@@ -131,6 +132,7 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | `docs/proj6/P24-SM2握手与IP分片大UDP.md` | 2026-12-30 P24：SM2 签名/验签/ECDH、SM2-ECDHE 双向认证握手套件（保留 PSK）、IPv4 分片/重组与大 UDP 4068B、`sendto` 返回长度；证据 `p24-*` |
 | `docs/proj6/P25-内核安全socket与记录层.md` | 2026-12-30 P25：内核 `socksec` 系统调用、每 socket 内核 SM4-GCM 记录层（序列表/AAD/认证/解密）、SM2 握手后装密钥、明文 `read/write` 自动加密；证据 `p25-*` |
 | `docs/proj6/P26-SM2加密与国际算法套件.md` | 2026-12-31 P26：SM2 公钥加密/解密（C1\|\|C3\|\|C2）、SHA-256/AES-128-GCM/ChaCha20-Poly1305、PSK 国际算法套件、内核 socksec close_notify、strip 解决 xv6fs 单文件上限；证据 `p26-*` |
+| `docs/proj6/P27-内核socksec多套件支持.md` | 2026-12-31 P27：内核 socksec 支持 SM4-GCM/AES-128-GCM/ChaCha20-Poly1305 三种 AEAD（76 字节参数）、ksectest 4 项；证据 `p27-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |

@@ -18,6 +18,14 @@ struct socksec_params {
   uchar rxiv[4];
 };
 
+struct socksec_params2 {
+  uint32 cipher; // 0=SM4-GCM, 1=AES-128-GCM, 2=ChaCha20-Poly1305
+  uchar txkey[32];
+  uchar rxkey[32];
+  uchar txiv[4];
+  uchar rxiv[4];
+};
+
 static char cbuf[256];
 static char sbuf[256];
 static char sreply[300];
@@ -29,6 +37,16 @@ fill_params(struct sec_chan *ch, struct socksec_params *p)
 {
   memmove(p->txkey, ch->tx.key, 16);
   memmove(p->rxkey, ch->rx.key, 16);
+  memmove(p->txiv, ch->tx.iv, 4);
+  memmove(p->rxiv, ch->rx.iv, 4);
+}
+
+static void
+fill_params2(struct sec_chan *ch, struct socksec_params2 *p, uint32 cipher)
+{
+  p->cipher = cipher;
+  memmove(p->txkey, ch->tx.key, 32);
+  memmove(p->rxkey, ch->rx.key, 32);
   memmove(p->txiv, ch->tx.iv, 4);
   memmove(p->rxiv, ch->rx.iv, 4);
 }
@@ -166,6 +184,121 @@ run_pair(ushort port, int expect_ok, int corrupt_client_tx)
   return status == 0 ? 0 : -1;
 }
 
+static int
+run_pair_intl(ushort port, int suite, uint32 cipher)
+{
+  int ls, fd, pid, status;
+  uchar crnd[SEC_RANDOM_LEN], srnd[SEC_RANDOM_LEN];
+
+  ls = socket(2, 1, 0);
+  if (ls < 0)
+    return -1;
+  if (bind(ls, (int)port) < 0) {
+    close(ls);
+    return -1;
+  }
+  if (listen(ls) < 0) {
+    close(ls);
+    return -1;
+  }
+  pid = fork();
+  if (pid == 0) {
+    struct sec_io io;
+    struct sec_chan ch;
+    struct socksec_params2 p;
+    const char *msg = "kernel-intl-secure";
+    int c, r, n;
+
+    c = socket(2, 1, 0);
+    if (c < 0)
+      exit(1);
+    if (connect(c, LOCAL_IP, (int)port) < 0)
+      exit(2);
+    sec_io_from_fd(&io, c);
+    if (sec_urandom(crnd, sizeof(crnd)) < 0)
+      exit(3);
+    r = sec_handshake_client_intl(&ch, &io, sec_demo_psk(), crnd, suite);
+    if (r != SEC_OK)
+      exit(4);
+    fill_params2(&ch, &p, cipher);
+    if (socksec(c, &p, sizeof(p)) < 0)
+      exit(5);
+    if (write(c, msg, strlen(msg)) != (int)strlen(msg))
+      exit(6);
+    n = read(c, cbuf, sizeof(cbuf) - 1);
+    if (n <= 0)
+      exit(7);
+    cbuf[n] = 0;
+    if (strcmp(cbuf, "pong: kernel-intl-secure") != 0)
+      exit(8);
+    n = read(c, cbuf, sizeof(cbuf) - 1);
+    if (n != 0)
+      exit(9);
+    close(c);
+    exit(0);
+  }
+  fd = accept(ls);
+  if (fd < 0) {
+    close(ls);
+    wait(&status);
+    return -1;
+  }
+  {
+    struct sec_io io;
+    struct sec_chan ch;
+    struct socksec_params2 p;
+    int r, n;
+
+    sec_io_from_fd(&io, fd);
+    if (sec_urandom(srnd, sizeof(srnd)) < 0) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    r = sec_handshake_server_intl(&ch, &io, sec_demo_psk(), srnd, suite);
+    if (r != SEC_OK) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    fill_params2(&ch, &p, cipher);
+    if (socksec(fd, &p, sizeof(p)) < 0) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    n = read(fd, sbuf, sizeof(sbuf) - 1);
+    if (n <= 0) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    sbuf[n] = 0;
+    if (strcmp(sbuf, "kernel-intl-secure") != 0) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    memmove(sreply, "pong: ", 6);
+    memmove(sreply + 6, sbuf, n);
+    if (write(fd, sreply, 6 + n) != 6 + n) {
+      close(fd);
+      close(ls);
+      wait(&status);
+      return -1;
+    }
+    close(fd);
+  }
+  close(ls);
+  wait(&status);
+  return status == 0 ? 0 : -1;
+}
+
 int
 main(void)
 {
@@ -185,6 +318,22 @@ main(void)
     pass++;
   } else {
     printf("ksectest: [2] FAIL kernel socksec auth\n");
+  }
+
+  total++;
+  if (run_pair_intl(9557, SEC_SUITE_PSK_AES128_GCM_SHA256, 1) == 0) {
+    printf("ksectest: [3] kernel socksec AES-128-GCM suite echo OK\n");
+    pass++;
+  } else {
+    printf("ksectest: [3] FAIL kernel socksec AES suite\n");
+  }
+
+  total++;
+  if (run_pair_intl(9558, SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256, 2) == 0) {
+    printf("ksectest: [4] kernel socksec ChaCha20-Poly1305 suite echo OK\n");
+    pass++;
+  } else {
+    printf("ksectest: [4] FAIL kernel socksec ChaCha suite\n");
   }
 
   printf("ksectest: %d/%d PASS\n", pass, total);
