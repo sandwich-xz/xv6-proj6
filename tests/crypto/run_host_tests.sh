@@ -13,6 +13,9 @@ OUT="${TMPDIR:-/tmp}/sec_host_test"
   src/user/libsec/sm3.c \
   src/user/libsec/sm4.c \
   src/user/libsec/sm2.c \
+  src/user/libsec/sha256.c \
+  src/user/libsec/aes.c \
+  src/user/libsec/chacha20.c \
   src/user/libsec/sec.c
 
 "$OUT"

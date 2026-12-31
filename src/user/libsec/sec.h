@@ -43,6 +43,14 @@
 #define SEC_SUITE_PSK_SM4_GCM_SM3 0xe001
 // 私有套件号：SM2 静态身份签名认证 + 临时 SM2 曲线 ECDH + SM4-GCM + SM3
 #define SEC_SUITE_SM2_SM4_GCM_SM3 0xe002
+// 私有套件号：PSK + AES-128-GCM + SHA-256 / PSK + ChaCha20-Poly1305 + SHA-256
+#define SEC_SUITE_PSK_AES128_GCM_SHA256 0xe003
+#define SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256 0xe004
+
+// 记录层 AEAD 选择
+#define SEC_CIPHER_SM4_GCM 0
+#define SEC_CIPHER_AES128_GCM 1
+#define SEC_CIPHER_CHACHA20_POLY1305 2
 
 #define SEC_OK 0
 #define SEC_ERR_IO -1
@@ -91,6 +99,55 @@ void hkdf_sm3_extract(const uchar *salt, uint slen, const uchar *ikm,
 void hkdf_sm3_expand(const uchar *prk, uint prklen, const uchar *info,
                      uint ilen, uchar *out, uint olen);
 
+// ---------------- SHA-256 / HMAC-SHA256 / HKDF-SHA256 ----------------
+#define SEC_SHA256_LEN 32
+struct sha256_ctx {
+  uint32 h[8];
+  uint64 total;
+  uchar buf[64];
+  uint buf_len;
+};
+struct hmac_sha256_ctx {
+  struct sha256_ctx inner;
+  uchar opad[64];
+};
+
+void sha256_init(struct sha256_ctx *c);
+void sha256_update(struct sha256_ctx *c, const uchar *data, uint len);
+void sha256_final(struct sha256_ctx *c, uchar out[SEC_SHA256_LEN]);
+void sha256_hash(const uchar *data, uint len, uchar out[SEC_SHA256_LEN]);
+void hmac_sha256_init(struct hmac_sha256_ctx *c, const uchar *key, uint klen);
+void hmac_sha256_update(struct hmac_sha256_ctx *c, const uchar *data, uint len);
+void hmac_sha256_final(struct hmac_sha256_ctx *c, uchar out[SEC_SHA256_LEN]);
+void hmac_sha256(const uchar *key, uint klen, const uchar *data, uint dlen,
+                 uchar out[SEC_SHA256_LEN]);
+void hkdf_sha256_extract(const uchar *salt, uint slen, const uchar *ikm,
+                         uint ilen, uchar out[SEC_SHA256_LEN]);
+void hkdf_sha256_expand(const uchar *prk, uint prklen, const uchar *info,
+                        uint ilen, uchar *out, uint olen);
+
+// ---------------- AES-128 / AES-128-GCM ----------------
+struct aes128_ctx {
+  uint32 rk[44];
+};
+void aes128_setkey_enc(struct aes128_ctx *c, const uchar key[16]);
+void aes128_encrypt_block(const struct aes128_ctx *c, const uchar in[16],
+                          uchar out[16]);
+int aes128_gcm_encrypt(const uchar *key, const uchar *nonce, const uchar *aad,
+                       uint alen, const uchar *pt, uint ptlen, uchar *ct,
+                       uchar *tag);
+int aes128_gcm_decrypt(const uchar *key, const uchar *nonce, const uchar *aad,
+                       uint alen, const uchar *ct, uint ctlen, const uchar *tag,
+                       uchar *pt);
+
+// ---------------- ChaCha20-Poly1305 (RFC 8439) ----------------
+int chacha20_poly1305_encrypt(const uchar key[32], const uchar nonce[12],
+                              const uchar *aad, uint alen, const uchar *pt,
+                              uint ptlen, uchar *ct, uchar tag[16]);
+int chacha20_poly1305_decrypt(const uchar key[32], const uchar nonce[12],
+                              const uchar *aad, uint alen, const uchar *ct,
+                              uint ctlen, const uchar *tag, uchar *pt);
+
 // ---------------- SM4 ----------------
 struct sm4_ctx {
   uint32 rk[32];
@@ -131,13 +188,21 @@ int sm2_verify(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg, uint msglen,
 // SM2 曲线 ECDH：shared = x(priv * peer_pub)。
 int sm2_ecdh(const uchar priv[SEC_SM2_PRIV_LEN],
              const uchar pub[SEC_SM2_PUB_LEN], uchar shared[32]);
+// SM2 公钥加密/解密（GB/T 32918.4 格式：C1(0x04||x||y, 65B) || C3(32B) || C2）。
+// rand32 用于经 HMAC-SM3 派生临时 k；密文长度为 65 + 32 + msglen。
+int sm2_encrypt(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg,
+                uint msglen, const uchar rand32[32], uchar *out, uint maxout,
+                uint *outlen);
+int sm2_decrypt(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *ct,
+                uint ctlen, uchar *msg, uint maxmsg, uint *msglen);
 
 // ---------------- 记录层 ----------------
 // 每个方向独立密钥；nonce = iv(4) || seq(8, 大端)；seq 从 0 递增，严格校验。
 struct sec_record_ctx {
-  uchar key[SEC_SM4_KEY_LEN];
+  uchar key[32];
   uchar iv[4];
   uint64 seq;
+  int cipher; // SEC_CIPHER_*，0 为 SM4-GCM
 };
 
 struct sec_chan {
@@ -168,6 +233,17 @@ int sec_handshake_server_sm2(struct sec_chan *c, struct sec_io *io,
                              const uchar server_static_priv[SEC_SM2_PRIV_LEN],
                              const uchar client_static_pub[SEC_SM2_PUB_LEN],
                              const uchar server_random[SEC_RANDOM_LEN]);
+
+// PSK + 国际算法套件（SHA-256 握手/KDF）：
+// suite = SEC_SUITE_PSK_AES128_GCM_SHA256 或 SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256。
+int sec_handshake_client_intl(struct sec_chan *c, struct sec_io *io,
+                              const uchar psk[SEC_PSK_LEN],
+                              const uchar client_random[SEC_RANDOM_LEN],
+                              int suite);
+int sec_handshake_server_intl(struct sec_chan *c, struct sec_io *io,
+                              const uchar psk[SEC_PSK_LEN],
+                              const uchar server_random[SEC_RANDOM_LEN],
+                              int suite);
 
 int sec_send(struct sec_chan *c, struct sec_io *io, const uchar *data,
              uint len);

@@ -19,12 +19,25 @@ main(int argc, char **argv)
   uchar psk[SEC_PSK_LEN], rnd[SEC_RANDOM_LEN];
   struct sec_io io;
   struct sec_chan ch;
-  int fd, i, n, r, use_psk = 0;
+  int fd, i, n, r, use_psk = 0, intl_suite = 0;
 
   for (i = 0; i < SEC_PSK_LEN; i++)
     psk[i] = sec_demo_psk()[i];
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-p") == 0) {
+      use_psk = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "-a") == 0 && i + 1 < argc) {
+      const char *a = argv[++i];
+      if (strcmp(a, "aes") == 0)
+        intl_suite = SEC_SUITE_PSK_AES128_GCM_SHA256;
+      else if (strcmp(a, "chacha") == 0)
+        intl_suite = SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256;
+      else {
+        printf("secclient: bad -a (aes|chacha)\n");
+        exit(1);
+      }
       use_psk = 1;
       continue;
     }
@@ -54,7 +67,9 @@ main(int argc, char **argv)
     close(fd);
     exit(1);
   }
-  if (use_psk) {
+  if (intl_suite) {
+    r = sec_handshake_client_intl(&ch, &io, psk, rnd, intl_suite);
+  } else if (use_psk) {
     r = sec_handshake_client(&ch, &io, psk, rnd);
   } else {
     uchar cpriv[SEC_SM2_PRIV_LEN], cpub[SEC_SM2_PUB_LEN];
@@ -70,7 +85,11 @@ main(int argc, char **argv)
     close(fd);
     exit(1);
   }
-  if (use_psk)
+  if (intl_suite == SEC_SUITE_PSK_AES128_GCM_SHA256)
+    printf("secclient: handshake ok (PSK, AES-128-GCM/SHA256)\n");
+  else if (intl_suite == SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256)
+    printf("secclient: handshake ok (PSK, ChaCha20-Poly1305/SHA256)\n");
+  else if (use_psk)
     printf("secclient: handshake ok (PSK, SM4-GCM/SM3)\n");
   else
     printf("secclient: handshake ok (SM2-ECDHE, SM4-GCM/SM3)\n");

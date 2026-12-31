@@ -759,3 +759,175 @@ sm2_ecdh(const uchar priv[SEC_SM2_PRIV_LEN],
   bn_to_be(shared, &sx);
   return 0;
 }
+
+// ---------------- SM2 公钥加密/解密（GB/T 32918.4） ----------------
+
+static void
+sm2_derive_enc_k(const uchar rand32[32], uchar ctr, bn *k)
+{
+  uchar data[12], h[32];
+  bn n1;
+
+  sec_copy(data, "xv6-sm2-enc", 11);
+  data[11] = ctr;
+  hmac_sm3(rand32, 32, data, 12, h);
+  bn_from_be(k, h);
+  n1 = SM2C.n.m;
+  n1.w[0] -= 1;
+  if (bn_cmp(k, &n1) >= 0)
+    bn_sub_raw(k, k, &n1);
+  bn_add_small(k, 1);
+  sec_zero(h, sizeof(h));
+}
+
+static int
+sm2_kdf(const uchar *z, uint zlen, uchar *out, uint outlen)
+{
+  struct sm3_ctx sc;
+  uchar ct[4], h[32];
+  uint off = 0, n, i;
+  uint32 counter = 1;
+  int allzero = 1;
+
+  while (off < outlen) {
+    sec_put_be32(ct, counter++);
+    sm3_init(&sc);
+    sm3_update(&sc, z, zlen);
+    sm3_update(&sc, ct, 4);
+    sm3_final(&sc, h);
+    n = outlen - off;
+    if (n > 32)
+      n = 32;
+    sec_copy(out + off, h, n);
+    off += n;
+  }
+  for (i = 0; i < outlen; i++) {
+    if (out[i] != 0) {
+      allzero = 0;
+      break;
+    }
+  }
+  sec_zero(h, sizeof(h));
+  if (outlen == 0)
+    return 0;
+  return allzero ? -1 : 0;
+}
+
+int
+sm2_encrypt(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg, uint msglen,
+            const uchar rand32[32], uchar *out, uint maxout, uint *outlen)
+{
+  struct sm2_apt pubpt, ap, sp;
+  struct sm2_jpt jp;
+  bn k, x1, y1, x2, y2;
+  uchar x2b[32], y2b[32], z[64], c3[32];
+  struct sm3_ctx sc;
+  uint i;
+  int ctr;
+
+  sm2_init();
+  if (pub == 0 || msg == 0 || rand32 == 0 || out == 0 || outlen == 0)
+    return -1;
+  if (msglen == 0 || msglen > maxout - 97 || maxout < 97)
+    return -1;
+  if (decode_pub(&pubpt, pub) != 0)
+    return -1;
+
+  for (ctr = 0; ctr < 256; ctr++) {
+    sm2_derive_enc_k(rand32, (uchar)ctr, &k);
+    scalar_mul(&jp, &k, &SM2C.gx_mont, &SM2C.gy_mont);
+    if (jpt_to_affine(&ap, &jp) != 0)
+      continue;
+    from_mont(&x1, &ap.x, &SM2C.p);
+    from_mont(&y1, &ap.y, &SM2C.p);
+
+    scalar_mul(&jp, &k, &pubpt.x, &pubpt.y);
+    if (jpt_to_affine(&sp, &jp) != 0)
+      continue;
+    from_mont(&x2, &sp.x, &SM2C.p);
+    from_mont(&y2, &sp.y, &SM2C.p);
+    bn_to_be(x2b, &x2);
+    bn_to_be(y2b, &y2);
+    sec_copy(z, x2b, 32);
+    sec_copy(z + 32, y2b, 32);
+
+    // KDF 全 0 时按规范换一个 k
+    if (sm2_kdf(z, sizeof(z), out + 97, msglen) != 0)
+      continue;
+    for (i = 0; i < msglen; i++)
+      out[97 + i] = (uchar)(msg[i] ^ out[97 + i]);
+
+    sm3_init(&sc);
+    sm3_update(&sc, x2b, 32);
+    sm3_update(&sc, msg, msglen);
+    sm3_update(&sc, y2b, 32);
+    sm3_final(&sc, c3);
+
+    out[0] = 0x04;
+    bn_to_be(out + 1, &x1);
+    bn_to_be(out + 33, &y1);
+    sec_copy(out + 65, c3, 32);
+    *outlen = 97 + msglen;
+    sec_zero(c3, sizeof(c3));
+    sec_zero(z, sizeof(z));
+    return 0;
+  }
+  return -1;
+}
+
+int
+sm2_decrypt(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *ct, uint ctlen,
+            uchar *msg, uint maxmsg, uint *msglen)
+{
+  struct sm2_apt c1pt, sp;
+  struct sm2_jpt jp;
+  bn d, x2, y2;
+  uchar x2b[32], y2b[32], z[64], c3[32];
+  struct sm3_ctx sc;
+  uint len, i;
+
+  sm2_init();
+  if (priv == 0 || ct == 0 || msg == 0 || msglen == 0)
+    return -1;
+  if (ctlen < 97 || ct[0] != 0x04)
+    return -1;
+  if (ctlen - 97 > maxmsg)
+    return -1;
+  len = ctlen - 97;
+  bn_from_be(&d, priv);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0)
+    return -1;
+  if (decode_pub(&c1pt, ct) != 0)
+    return -1;
+
+  scalar_mul(&jp, &d, &c1pt.x, &c1pt.y);
+  if (jpt_to_affine(&sp, &jp) != 0)
+    return -1;
+  from_mont(&x2, &sp.x, &SM2C.p);
+  from_mont(&y2, &sp.y, &SM2C.p);
+  bn_to_be(x2b, &x2);
+  bn_to_be(y2b, &y2);
+  sec_copy(z, x2b, 32);
+  sec_copy(z + 32, y2b, 32);
+
+  if (sm2_kdf(z, sizeof(z), msg, len) != 0)
+    return -1;
+  for (i = 0; i < len; i++)
+    msg[i] = (uchar)(msg[i] ^ ct[97 + i]);
+
+  sm3_init(&sc);
+  sm3_update(&sc, x2b, 32);
+  sm3_update(&sc, msg, len);
+  sm3_update(&sc, y2b, 32);
+  sm3_final(&sc, c3);
+  if (sec_diff(c3, ct + 65, 32) != 0) {
+    for (i = 0; i < len; i++)
+      msg[i] = 0;
+    sec_zero(c3, sizeof(c3));
+    return -1;
+  }
+  *msglen = len;
+  sec_zero(c3, sizeof(c3));
+  sec_zero(z, sizeof(z));
+  return 0;
+}

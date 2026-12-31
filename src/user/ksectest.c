@@ -89,6 +89,9 @@ run_pair(ushort port, int expect_ok, int corrupt_client_tx)
     cbuf[n] = 0;
     if (strcmp(cbuf, "pong: kernel-secure-hello") != 0)
       exit(8);
+    n = read(c, cbuf, sizeof(cbuf) - 1);
+    if (n != 0)
+      exit(9); // 服务端关闭时内核发送 close_notify，应读到 0
     close(c);
     exit(0);
   }

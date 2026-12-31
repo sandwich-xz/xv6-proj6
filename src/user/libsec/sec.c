@@ -124,7 +124,71 @@ install_keys(struct sec_chan *c, const uchar okm[OKM_LEN], int is_client)
   }
   c->tx.seq = 0;
   c->rx.seq = 0;
+  c->tx.cipher = SEC_CIPHER_SM4_GCM;
+  c->rx.cipher = SEC_CIPHER_SM4_GCM;
   c->established = 1;
+}
+
+#define OKM_INTL_LEN (32 + 32 + 4 + 4 + 32 + 32)
+
+static void
+install_keys_intl(struct sec_chan *c, const uchar okm[OKM_INTL_LEN],
+                  int is_client, int cipher)
+{
+  const uchar *c2s_key = okm;
+  const uchar *s2c_key = okm + 32;
+  const uchar *c2s_iv = okm + 64;
+  const uchar *s2c_iv = okm + 68;
+
+  sec_zero(c, sizeof(*c));
+  if (is_client) {
+    sec_copy(c->tx.key, c2s_key, 32);
+    sec_copy(c->tx.iv, c2s_iv, 4);
+    sec_copy(c->rx.key, s2c_key, 32);
+    sec_copy(c->rx.iv, s2c_iv, 4);
+  } else {
+    sec_copy(c->tx.key, s2c_key, 32);
+    sec_copy(c->tx.iv, s2c_iv, 4);
+    sec_copy(c->rx.key, c2s_key, 32);
+    sec_copy(c->rx.iv, c2s_iv, 4);
+  }
+  c->tx.seq = 0;
+  c->rx.seq = 0;
+  c->tx.cipher = cipher;
+  c->rx.cipher = cipher;
+  c->established = 1;
+}
+
+static void
+derive_okm_intl(const uchar psk[SEC_PSK_LEN],
+                const uchar cr[SEC_RANDOM_LEN], const uchar sr[SEC_RANDOM_LEN],
+                const uchar ths[SEC_SHA256_LEN], const char *label,
+                uchar okm[OKM_INTL_LEN])
+{
+  uchar salt[64], prk[SEC_SHA256_LEN], info[10 + SEC_SHA256_LEN];
+
+  sec_copy(salt, cr, SEC_RANDOM_LEN);
+  sec_copy(salt + SEC_RANDOM_LEN, sr, SEC_RANDOM_LEN);
+  hkdf_sha256_extract(salt, sizeof(salt), psk, SEC_PSK_LEN, prk);
+  sec_copy(info, label, 10);
+  sec_copy(info + 10, ths, SEC_SHA256_LEN);
+  hkdf_sha256_expand(prk, SEC_SHA256_LEN, info, sizeof(info), okm,
+                     OKM_INTL_LEN);
+  sec_zero(salt, sizeof(salt));
+  sec_zero(prk, sizeof(prk));
+  sec_zero(info, sizeof(info));
+}
+
+static void
+build_transcript_intl(const uchar *ch, const uchar *sh,
+                      uchar ths[SEC_SHA256_LEN])
+{
+  struct sha256_ctx sc;
+
+  sha256_init(&sc);
+  sha256_update(&sc, ch, 38);
+  sha256_update(&sc, sh, 38);
+  sha256_final(&sc, ths);
 }
 
 static uint
@@ -454,6 +518,188 @@ sec_handshake_server_sm2(struct sec_chan *c, struct sec_io *io,
   return SEC_OK;
 }
 
+// ---------------- PSK + 国际算法套件（SHA-256 握手/KDF） ----------------
+
+int
+sec_handshake_client_intl(struct sec_chan *c, struct sec_io *io,
+                          const uchar psk[SEC_PSK_LEN],
+                          const uchar client_random[SEC_RANDOM_LEN],
+                          int suite)
+{
+  uchar ch[38], msg[128], ths[SEC_SHA256_LEN], okm[OKM_INTL_LEN];
+  uchar expect[SEC_SHA256_LEN], confirm[SEC_SHA256_LEN], cf[35];
+  const char *label;
+  int cipher, r;
+  uint msglen;
+
+  if (suite == SEC_SUITE_PSK_AES128_GCM_SHA256) {
+    label = "xv6-sec-v3";
+    cipher = SEC_CIPHER_AES128_GCM;
+  } else if (suite == SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256) {
+    label = "xv6-sec-v4";
+    cipher = SEC_CIPHER_CHACHA20_POLY1305;
+  } else {
+    return SEC_ERR_FORMAT;
+  }
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 || psk == 0 ||
+      client_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  ch[0] = SEC_HS_CLIENT_HELLO;
+  sec_put_be16(ch + 1, 35);
+  ch[3] = SEC_PROTO_VERSION;
+  sec_put_be16(ch + 4, (uint)suite);
+  sec_copy(ch + 6, client_random, SEC_RANDOM_LEN);
+  r = io_write_all(io, ch, sizeof(ch));
+  if (r != SEC_OK)
+    return r;
+
+  r = hs_recv(io, msg, sizeof(msg), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != 70 || msg_type(msg) != SEC_HS_SERVER_HELLO ||
+      msg[3] != SEC_PROTO_VERSION || sec_get_be16(msg + 4) != (uint)suite)
+    return SEC_ERR_FORMAT;
+
+  build_transcript_intl(ch, msg, ths);
+  derive_okm_intl(psk, client_random, msg + 6, ths, label, okm);
+
+  hmac_sha256(okm + 104, 32, ths, SEC_SHA256_LEN, expect);
+  if (sec_diff(expect, msg + 38, SEC_SHA256_LEN)) {
+    sec_zero(okm, sizeof(okm));
+    sec_zero(ths, sizeof(ths));
+    return SEC_ERR_AUTH;
+  }
+  hmac_sha256(okm + 72, 32, ths, SEC_SHA256_LEN, confirm);
+  cf[0] = SEC_HS_CLIENT_FINISHED;
+  sec_put_be16(cf + 1, 32);
+  sec_copy(cf + 3, confirm, SEC_SHA256_LEN);
+  r = io_write_all(io, cf, sizeof(cf));
+  if (r != SEC_OK) {
+    sec_zero(okm, sizeof(okm));
+    sec_zero(ths, sizeof(ths));
+    return r;
+  }
+  install_keys_intl(c, okm, 1, cipher);
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(expect, sizeof(expect));
+  sec_zero(confirm, sizeof(confirm));
+  sec_zero(ch, sizeof(ch));
+  sec_zero(cf, sizeof(cf));
+  return SEC_OK;
+}
+
+int
+sec_handshake_server_intl(struct sec_chan *c, struct sec_io *io,
+                          const uchar psk[SEC_PSK_LEN],
+                          const uchar server_random[SEC_RANDOM_LEN],
+                          int suite)
+{
+  uchar msg[128], ch[38], sh[70], ths[SEC_SHA256_LEN], okm[OKM_INTL_LEN];
+  uchar expect[SEC_SHA256_LEN];
+  const char *label;
+  int cipher, r;
+  uint msglen;
+
+  if (suite == SEC_SUITE_PSK_AES128_GCM_SHA256) {
+    label = "xv6-sec-v3";
+    cipher = SEC_CIPHER_AES128_GCM;
+  } else if (suite == SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256) {
+    label = "xv6-sec-v4";
+    cipher = SEC_CIPHER_CHACHA20_POLY1305;
+  } else {
+    return SEC_ERR_FORMAT;
+  }
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 || psk == 0 ||
+      server_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  r = hs_recv(io, msg, sizeof(msg), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != 38 || msg_type(msg) != SEC_HS_CLIENT_HELLO ||
+      msg[3] != SEC_PROTO_VERSION || sec_get_be16(msg + 4) != (uint)suite)
+    return SEC_ERR_FORMAT;
+  sec_copy(ch, msg, sizeof(ch));
+
+  sh[0] = SEC_HS_SERVER_HELLO;
+  sec_put_be16(sh + 1, 67);
+  sh[3] = SEC_PROTO_VERSION;
+  sec_put_be16(sh + 4, (uint)suite);
+  sec_copy(sh + 6, server_random, SEC_RANDOM_LEN);
+
+  build_transcript_intl(ch, sh, ths);
+  derive_okm_intl(psk, ch + 6, server_random, ths, label, okm);
+  hmac_sha256(okm + 104, 32, ths, SEC_SHA256_LEN, sh + 38);
+  r = io_write_all(io, sh, sizeof(sh));
+  if (r != SEC_OK) {
+    sec_zero(okm, sizeof(okm));
+    return r;
+  }
+
+  r = hs_recv(io, msg, sizeof(msg), &msglen);
+  if (r != SEC_OK) {
+    sec_zero(okm, sizeof(okm));
+    return r;
+  }
+  if (msglen != 35 || msg_type(msg) != SEC_HS_CLIENT_FINISHED) {
+    sec_zero(okm, sizeof(okm));
+    return SEC_ERR_FORMAT;
+  }
+  hmac_sha256(okm + 72, 32, ths, SEC_SHA256_LEN, expect);
+  if (sec_diff(expect, msg + 3, SEC_SHA256_LEN)) {
+    sec_zero(okm, sizeof(okm));
+    sec_zero(ths, sizeof(ths));
+    return SEC_ERR_AUTH;
+  }
+  install_keys_intl(c, okm, 0, cipher);
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(expect, sizeof(expect));
+  sec_zero(ch, sizeof(ch));
+  sec_zero(sh, sizeof(sh));
+  return SEC_OK;
+}
+
+static int
+sec_aead_encrypt(int cipher, const uchar *key, const uchar *nonce,
+                 const uchar *aad, uint alen, const uchar *pt, uint ptlen,
+                 uchar *ct, uchar *tag)
+{
+  switch (cipher) {
+  case SEC_CIPHER_SM4_GCM:
+    return sm4_gcm_encrypt(key, nonce, aad, alen, pt, ptlen, ct, tag);
+  case SEC_CIPHER_AES128_GCM:
+    return aes128_gcm_encrypt(key, nonce, aad, alen, pt, ptlen, ct, tag);
+  case SEC_CIPHER_CHACHA20_POLY1305:
+    return chacha20_poly1305_encrypt(key, nonce, aad, alen, pt, ptlen, ct,
+                                     tag);
+  default:
+    return -1;
+  }
+}
+
+static int
+sec_aead_decrypt(int cipher, const uchar *key, const uchar *nonce,
+                 const uchar *aad, uint alen, const uchar *ct, uint ctlen,
+                 const uchar *tag, uchar *pt)
+{
+  switch (cipher) {
+  case SEC_CIPHER_SM4_GCM:
+    return sm4_gcm_decrypt(key, nonce, aad, alen, ct, ctlen, tag, pt);
+  case SEC_CIPHER_AES128_GCM:
+    return aes128_gcm_decrypt(key, nonce, aad, alen, ct, ctlen, tag, pt);
+  case SEC_CIPHER_CHACHA20_POLY1305:
+    return chacha20_poly1305_decrypt(key, nonce, aad, alen, ct, ctlen, tag,
+                                     pt);
+  default:
+    return -1;
+  }
+}
+
 int
 sec_record_seal(struct sec_record_ctx *r, uchar type, const uchar *pt,
                 uint ptlen, uchar *out, uint *outlen)
@@ -470,9 +716,12 @@ sec_record_seal(struct sec_record_ctx *r, uchar type, const uchar *pt,
   sec_put_be16(out + 2, ptlen);
   sec_put_be32(nonce, sec_get_be32(r->iv));
   sec_put_be64(nonce + 4, r->seq);
-  sm4_gcm_encrypt(r->key, nonce, out, SEC_RECORD_HDR_LEN, pt, ptlen,
-                  out + SEC_RECORD_HDR_LEN,
-                  out + SEC_RECORD_HDR_LEN + ptlen);
+  if (sec_aead_encrypt(r->cipher, r->key, nonce, out, SEC_RECORD_HDR_LEN, pt,
+                       ptlen, out + SEC_RECORD_HDR_LEN,
+                       out + SEC_RECORD_HDR_LEN + ptlen) != 0) {
+    sec_zero(nonce, sizeof(nonce));
+    return SEC_ERR_AUTH;
+  }
   *outlen = SEC_RECORD_HDR_LEN + ptlen + SEC_GCM_TAG_LEN;
   r->seq++;
   sec_zero(nonce, sizeof(nonce));
@@ -507,9 +756,9 @@ sec_record_open(struct sec_record_ctx *r, const uchar *in, uint inlen,
 
   sec_put_be32(nonce, sec_get_be32(r->iv));
   sec_put_be64(nonce + 4, r->seq);
-  if (sm4_gcm_decrypt(r->key, nonce, in, SEC_RECORD_HDR_LEN,
-                      in + SEC_RECORD_HDR_LEN, len,
-                      in + SEC_RECORD_HDR_LEN + len, pt) != 0) {
+  if (sec_aead_decrypt(r->cipher, r->key, nonce, in, SEC_RECORD_HDR_LEN,
+                       in + SEC_RECORD_HDR_LEN, len,
+                       in + SEC_RECORD_HDR_LEN + len, pt) != 0) {
     sec_zero(nonce, sizeof(nonce));
     return SEC_ERR_AUTH;
   }
@@ -592,8 +841,8 @@ sec_recv(struct sec_chan *c, struct sec_io *io, uchar *buf, uint maxlen)
 
   sec_put_be32(nonce, sec_get_be32(c->rx.iv));
   sec_put_be64(nonce + 4, c->rx.seq);
-  if (sm4_gcm_decrypt(c->rx.key, nonce, hdr, SEC_RECORD_HDR_LEN, buf, len,
-                      tag, buf) != 0) {
+  if (sec_aead_decrypt(c->rx.cipher, c->rx.key, nonce, hdr, SEC_RECORD_HDR_LEN,
+                       buf, len, tag, buf) != 0) {
     sec_zero(nonce, sizeof(nonce));
     sec_zero(tag, sizeof(tag));
     return SEC_ERR_AUTH;

@@ -24,6 +24,9 @@
 #define KSEC_MAX_PLAIN 1024
 #define KSEC_MAX_REC (4 + KSEC_MAX_PLAIN + 16)
 #define KSEC_TX_CHUNK 960 // 4+960+16=980 <= TCP_MSS(1000)，单段可发完整记录
+#define KSEC_HDR_LEN 4
+#define KSEC_TAG_LEN 16
+#define KSEC_NONCE_LEN 12
 
 struct socksec {
   uchar txkey[16];
@@ -281,6 +284,23 @@ sock_free(struct sock *s)
   s->tail = 0;
   s->count = 0;
   if (s->tcb) {
+    if (s->sec != 0) {
+      struct socksec *k = s->sec;
+      uchar rec[KSEC_HDR_LEN + KSEC_TAG_LEN];
+      uchar nonce[KSEC_NONCE_LEN];
+
+      // 尽力发送 close_notify（记录头 4B + tag 16B）；非阻塞发送，单段即可放下。
+      memset(rec, 0, sizeof(rec));
+      rec[0] = 2; // close_notify
+      rec[1] = 1;
+      net_put16(rec + 2, 0);
+      memmove(nonce, k->txiv, 4);
+      ksec_put64(nonce + 4, k->txseq);
+      sm4_gcm_encrypt(k->txkey, nonce, rec, KSEC_HDR_LEN, 0, 0, rec + 4,
+                      rec + 4);
+      if (tcp_send(s->tcb, rec, sizeof(rec), 1) == (int)sizeof(rec))
+        k->txseq++;
+    }
     tcp_close(s->tcb);
     tcp_orphan(s->tcb);
     tcp_free_if_closed(s->tcb);

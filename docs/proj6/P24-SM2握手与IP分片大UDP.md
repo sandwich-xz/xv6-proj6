@@ -122,7 +122,8 @@ CF  (67B): client_sig(64)
   国密通道由用户态 `libsec` 提供，需要程序选用的 `secclient`/`secserver`/`sectest`；
   普通 socket 与 iperf/netperf 仍是明文。
 - RNG 仍无 virtio-rng 熵源（QEMU 官方布局未提供设备），为演示级 ChaCha20 DRBG。
-- SM2 未做常时间与侧信道防护；无证书/PKI；未实现 SM2 加密与完整 GM/T 0003.3 密钥交换。
+- SM2 未做常时间与侧信道防护；无证书/PKI；SM2 加密/解密已在 P26 实现；
+  完整 GM/T 0003.3 双向密钥交换仍未实现（当前使用 ECDHE+签名）。
 - TCP 仍为停等、不支持乱序重组/窗口/拥塞控制；UDP 最大 4068 字节。
 
 ## 6. 变更文件

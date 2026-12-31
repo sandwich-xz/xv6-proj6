@@ -190,6 +190,8 @@ test_sm2(void)
   uchar priv[32], pub[65], sig[64], rnd[32], msg[14];
   uchar seed[32], kpriv[32], kpub[65], pub2[65];
   uchar privc[32], privs[32], pubc[65], pubs[65], sh1[32], sh2[32];
+  uchar emsg[27], ct[200], back[64];
+  uint outlen = 0, mlen = 0;
   int i;
 
   memcpy(msg, "message digest", 14);
@@ -230,6 +232,7 @@ test_sm2(void)
   pub[64] ^= 0x01;
   check_int("SM2 rejects invalid public point",
             sm2_verify(pub, msg, 14, sig) != 0);
+  pub[64] ^= 0x01;
 
   hex2bin("1111111111111111111111111111111111111111111111111111111111111111",
           privc, 32);
@@ -251,6 +254,163 @@ test_sm2(void)
   check_hex("SM2 ECDH shared", sh1, 32,
             "50c3e8e30646e0b9d10d329afce30ec522c51a72ed1641d896da4319d9fbbb59");
   check_int("SM2 ECDH agreed", memcmp(sh1, sh2, 32) == 0);
+
+  memcpy(emsg, "SM2 encryption test message", 27);
+  check_int("SM2 encrypt",
+            sm2_encrypt(pub, emsg, 27, rnd, ct, sizeof(ct), &outlen) == 0 &&
+            outlen == 124);
+  check_hex("SM2 encryption vector", ct, outlen,
+            "04f3ce63d073c77dcee477d40ac3c2a89f09174c81e434f125155df4023339def7"
+            "907a46471d2d3d39b6e8988b81b0839321d65d46d981e93dd440550253ecccf0"
+            "c4b07f05741cd3fd3cfbaa4070e135211ff67246294fe8ebcf88be852fb61ce0"
+            "6ef74761683c1d6be940b9bfb32d05719e2f6bc8b1314768fe2038");
+  check_int("SM2 decrypt",
+            sm2_decrypt(priv, ct, outlen, back, sizeof(back), &mlen) == 0 &&
+            mlen == 27 && memcmp(back, emsg, 27) == 0);
+  ct[outlen - 1] ^= 0x01;
+  check_int("SM2 decrypt rejects tampered C2",
+            sm2_decrypt(priv, ct, outlen, back, sizeof(back), &mlen) != 0);
+  ct[outlen - 1] ^= 0x01;
+  ct[66] ^= 0x01;
+  check_int("SM2 decrypt rejects tampered C3",
+            sm2_decrypt(priv, ct, outlen, back, sizeof(back), &mlen) != 0);
+  ct[66] ^= 0x01;
+  check_int("SM2 decrypt rejects wrong priv",
+            sm2_decrypt(kpriv, ct, outlen, back, sizeof(back), &mlen) != 0);
+}
+
+static void
+test_sha256(void)
+{
+  uchar out[32], prk[32], okm[42];
+  uchar key[20], salt[13], ikm[22], info[10];
+  struct sha256_ctx sc;
+  int i;
+
+  sha256_hash((const uchar *)"abc", 3, out);
+  check_hex("SHA-256(\"abc\")", out, 32,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  sha256_hash((const uchar *)"", 0, out);
+  check_hex("SHA-256(\"\")", out, 32,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  sha256_init(&sc);
+  sha256_update(&sc, (const uchar *)"ab", 2);
+  sha256_update(&sc, (const uchar *)"c", 1);
+  sha256_final(&sc, prk);
+  check_hex("SHA-256 streaming", prk, 32,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  for (i = 0; i < 20; i++)
+    key[i] = 0x0b;
+  hmac_sha256(key, 20, (const uchar *)"Hi There", 8, out);
+  check_hex("HMAC-SHA256 RFC4231#1", out, 32,
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+  hmac_sha256((const uchar *)"Jefe", 4,
+              (const uchar *)"what do ya want for nothing?", 28, out);
+  check_hex("HMAC-SHA256 RFC4231#2", out, 32,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+
+  for (i = 0; i < 22; i++)
+    ikm[i] = 0x0b;
+  for (i = 0; i < 13; i++)
+    salt[i] = (uchar)i;
+  for (i = 0; i < 10; i++)
+    info[i] = (uchar)(0xf0 + i);
+  hkdf_sha256_extract(salt, 13, ikm, 22, prk);
+  check_hex("HKDF-SHA256 extract", prk, 32,
+            "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5");
+  hkdf_sha256_expand(prk, 32, info, 10, okm, 42);
+  check_hex("HKDF-SHA256 expand", okm, 42,
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf"
+            "34007208d5b887185865");
+}
+
+static void
+test_intl_aead(void)
+{
+  uchar key[32], nonce[12], aad[64], pt[128], ct[128], tag[16], back[128];
+  uchar expct[128];
+  int alen, plen, n, i;
+
+  // AES-128 单块向量
+  {
+    struct aes128_ctx c;
+    uchar k16[16], in[16], out[16];
+    hex2bin("000102030405060708090a0b0c0d0e0f", k16, 16);
+    hex2bin("00112233445566778899aabbccddeeff", in, 16);
+    aes128_setkey_enc(&c, k16);
+    aes128_encrypt_block(&c, in, out);
+    check_hex("AES-128 block vector", out, 16,
+              "69c4e0d86a7b0430d8cdb78070b4c55a");
+  }
+  // AES-GCM 全零用例
+  memset(key, 0, 16);
+  memset(nonce, 0, 12);
+  aes128_gcm_encrypt(key, nonce, 0, 0, 0, 0, ct, tag);
+  check_hex("AES-GCM empty tag", tag, 16, "58e2fccefa7e3061367f1d57a4e7455a");
+  {
+    uchar z[16] = { 0 };
+    aes128_gcm_encrypt(key, nonce, 0, 0, z, 16, ct, tag);
+    check_hex("AES-GCM zero ct", ct, 16,
+              "0388dace60b6a392f328c2b971b2fe78");
+    check_hex("AES-GCM zero tag", tag, 16,
+              "ab6e47d42cec13bdf53a67b21257bddf");
+  }
+  // AES-GCM 带 AAD/多块向量（cryptography AESGCM 生成）
+  hex2bin("000102030405060708090a0b0c0d0e0f", key, 16);
+  hex2bin("0f0e0d0c0b0a090807060504", nonce, 12);
+  alen = hex2bin("616263", aad, 64);
+  for (i = 0; i < 60; i++)
+    pt[i] = (uchar)((i * 7 + 1) & 0xff);
+  check_int("AES-128-GCM encrypt",
+            aes128_gcm_encrypt(key, nonce, aad, (uint)alen, pt, 60, ct,
+                               tag) == 0);
+  check_hex("AES-128-GCM ciphertext", ct, 60,
+            "236cda48d11a17515c6781f65451911e6dd43ee9cdd5a761fa0ea3d212b14346"
+            "b4799233a00124a3252e65c3b12140c1c05fd024dd3562fa53b21e75");
+  check_hex("AES-128-GCM tag", tag, 16, "ae90e03b9f8f5a425cc61a72830e9a58");
+  check_int("AES-128-GCM decrypt",
+            aes128_gcm_decrypt(key, nonce, aad, (uint)alen, ct, 60, tag,
+                               back) == 0 &&
+            memcmp(back, pt, 60) == 0);
+  tag[0] ^= 1;
+  check_int("AES-128-GCM rejects wrong tag",
+            aes128_gcm_decrypt(key, nonce, aad, (uint)alen, ct, 60, tag,
+                               back) != 0);
+
+  // ChaCha20-Poly1305 RFC 8439 §2.8.2
+  {
+    const char *phex =
+      "4c616469657320616e642047656e746c656d656e206f662074686520636c61737320"
+      "6f66202739393a204966204920636f756c64206f6666657220796f75206f6e6c7920"
+      "6f6e652074697020666f7220746865206675747572652c2073756e73637265656e20"
+      "776f756c642062652069742e";
+    const char *chex =
+      "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea"
+      "45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2"
+      "d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b"
+      "7a9de576d26586cec64b6116";
+    hex2bin("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+            key, 32);
+    hex2bin("070000004041424344454647", nonce, 12);
+    alen = hex2bin("50515253c0c1c2c3c4c5c6c7", aad, 64);
+    plen = hex2bin(phex, pt, 128);
+    n = hex2bin(chex, expct, 128);
+    check_int("ChaCha20-Poly1305 encrypt",
+              chacha20_poly1305_encrypt(key, nonce, aad, (uint)alen, pt,
+                                        (uint)plen, ct, tag) == 0);
+    check_hex("ChaCha20-Poly1305 ciphertext", ct, n, chex);
+    check_hex("ChaCha20-Poly1305 tag", tag, 16,
+              "1ae10b594f09e26a7e902ecbd0600691");
+    check_int("ChaCha20-Poly1305 decrypt",
+              chacha20_poly1305_decrypt(key, nonce, aad, (uint)alen, ct,
+                                        (uint)plen, tag, back) == 0 &&
+              memcmp(back, pt, (size_t)plen) == 0);
+    tag[0] ^= 1;
+    check_int("ChaCha20-Poly1305 rejects wrong tag",
+              chacha20_poly1305_decrypt(key, nonce, aad, (uint)alen, ct,
+                                        (uint)plen, tag, back) != 0);
+  }
 }
 
 static void
@@ -462,6 +622,43 @@ test_record(void)
               r == SEC_OK && p4 == SEC_MAX_PLAIN &&
               memcmp(back, pt, SEC_MAX_PLAIN) == 0);
   }
+
+  // AES-128-GCM / ChaCha20-Poly1305 记录层
+  {
+    static const int ciphers[2] = {
+      SEC_CIPHER_AES128_GCM, SEC_CIPHER_CHACHA20_POLY1305,
+    };
+    int ci;
+
+    for (ci = 0; ci < 2; ci++) {
+      struct sec_record_ctx t, r2;
+      uchar rec[64], ptext[16], out[48];
+      uint rlen, plen;
+      uchar tp;
+
+      memset(&t, 0, sizeof(t));
+      memset(&r2, 0, sizeof(r2));
+      for (i = 0; i < 32; i++)
+        t.key[i] = r2.key[i] = (uchar)(0x55 + i);
+      t.iv[0] = r2.iv[0] = 0x12;
+      t.iv[1] = r2.iv[1] = 0x34;
+      t.iv[2] = r2.iv[2] = 0x56;
+      t.iv[3] = r2.iv[3] = 0x78;
+      t.cipher = r2.cipher = ciphers[ci];
+      memcpy(ptext, "intl record test", 16);
+      check_int("intl record seal/open",
+                sec_record_seal(&t, SEC_REC_APP, ptext, 16, rec, &rlen) ==
+                    SEC_OK &&
+                sec_record_open(&r2, rec, rlen, &tp, out, sizeof(out),
+                                &plen) == SEC_OK &&
+                tp == SEC_REC_APP && plen == 16 &&
+                memcmp(out, ptext, 16) == 0);
+      rec[6] ^= 0x01;
+      check_int("intl record rejects tampered ciphertext",
+                sec_record_open(&r2, rec, rlen, &tp, out, sizeof(out),
+                                &plen) == SEC_ERR_AUTH);
+    }
+  }
 }
 
 // ---------------- 握手（socketpair + fork） ----------------
@@ -499,7 +696,7 @@ setup_fields_from_demo(uchar psk[32])
 }
 
 static int
-run_session(const uchar *cpsk, const uchar *spsk, int expect_ok)
+run_session(const uchar *cpsk, const uchar *spsk, int expect_ok, int suite)
 {
   int sv[2], pid, status;
 
@@ -521,7 +718,10 @@ run_session(const uchar *cpsk, const uchar *spsk, int expect_ok)
     io.ctx = (void *)(long)fd;
     io.read = host_fd_read;
     io.write = host_fd_write;
-    r = sec_handshake_client(&ch, &io, cpsk, crnd);
+    if (suite)
+      r = sec_handshake_client_intl(&ch, &io, cpsk, crnd, suite);
+    else
+      r = sec_handshake_client(&ch, &io, cpsk, crnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -577,7 +777,10 @@ run_session(const uchar *cpsk, const uchar *spsk, int expect_ok)
     io.ctx = (void *)(long)fd;
     io.read = host_fd_read;
     io.write = host_fd_write;
-    r = sec_handshake_server(&ch, &io, spsk, srnd);
+    if (suite)
+      r = sec_handshake_server_intl(&ch, &io, spsk, srnd, suite);
+    else
+      r = sec_handshake_server(&ch, &io, spsk, srnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -724,9 +927,14 @@ test_handshake(void)
   bad[0] ^= 0x01;
 
   check_int("handshake + data + close_notify (socketpair)",
-            run_session(psk, psk, 1) == 0);
+            run_session(psk, psk, 1, 0) == 0);
   check_int("handshake rejects wrong PSK (both sides)",
-            run_session(bad, psk, 0) == 0);
+            run_session(bad, psk, 0, 0) == 0);
+  check_int("AES-128-GCM+SHA256 handshake + data (socketpair)",
+            run_session(psk, psk, 1, SEC_SUITE_PSK_AES128_GCM_SHA256) == 0);
+  check_int("ChaCha20-Poly1305+SHA256 handshake + data (socketpair)",
+            run_session(psk, psk, 1,
+                        SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256) == 0);
 
   for (i = 0; i < 32; i++) {
     cseed[i] = (uchar)i;
@@ -751,6 +959,8 @@ main(void)
   test_hmac_hkdf();
   test_sm4();
   test_sm2();
+  test_sha256();
+  test_intl_aead();
   test_gcm();
   test_record();
   test_handshake();

@@ -316,22 +316,25 @@ SEC_OBJS = \
 	$U/libsec/sm3.o \
 	$U/libsec/sm4.o \
 	$U/libsec/sm2.o \
+	$U/libsec/sha256.o \
+	$U/libsec/aes.o \
+	$U/libsec/chacha20.o \
 	$U/libsec/sec.o
 
 $U/_secclient: $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
-	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -s -o $@ $U/secclient.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
 	$(OBJDUMP) -S $@ > $U/secclient.asm
 
 $U/_secserver: $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
-	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -s -o $@ $U/secserver.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
 	$(OBJDUMP) -S $@ > $U/secserver.asm
 
 $U/_sectest: $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
-	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -s -o $@ $U/sectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
 	$(OBJDUMP) -S $@ > $U/sectest.asm
 
 $U/_ksectest: $U/ksectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB) $(USER_LD)
-	$(LD) $(LDFLAGS) -T $(USER_LD) -o $@ $U/ksectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
+	$(LD) $(LDFLAGS) -T $(USER_LD) -s -o $@ $U/ksectest.o $U/sec_common.o $(SEC_OBJS) $(ULIB)
 	$(OBJDUMP) -S $@ > $U/ksectest.asm
 
 tests/test1: $U/_test1

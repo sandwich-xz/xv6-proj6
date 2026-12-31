@@ -6,6 +6,8 @@
 //   [2] PSK 错密钥：双方握手拒绝
 //   [3] SM2 正例：静态身份签名 + 临时 ECDH 握手、数据、close_notify
 //   [4] SM2 错服务端公钥：客户端验签失败，双方握手拒绝
+//   [5] PSK + AES-128-GCM + SHA-256 套件
+//   [6] PSK + ChaCha20-Poly1305 + SHA-256 套件
 #include "kernel/types.h"
 #include "kernel/stat.h"
 #include "user/user.h"
@@ -22,7 +24,8 @@ static uchar c_priv[SEC_SM2_PRIV_LEN], c_pub[SEC_SM2_PUB_LEN];
 static uchar s_priv[SEC_SM2_PRIV_LEN], s_pub[SEC_SM2_PUB_LEN];
 
 static int
-run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok)
+run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok,
+         int suite)
 {
   int ls, fd, pid, status;
   uchar crnd[SEC_RANDOM_LEN], srnd[SEC_RANDOM_LEN];
@@ -55,7 +58,10 @@ run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok)
     sec_io_from_fd(&io, c);
     if (sec_urandom(crnd, sizeof(crnd)) < 0)
       exit(3);
-    r = sec_handshake_client(&ch, &io, cpsk, crnd);
+    if (suite)
+      r = sec_handshake_client_intl(&ch, &io, cpsk, crnd, suite);
+    else
+      r = sec_handshake_client(&ch, &io, cpsk, crnd);
     if (!expect_ok) {
       // 预期握手失败：失败则本进程退出码 0
       sec_destroy(&ch);
@@ -100,7 +106,10 @@ run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok)
       wait(&status);
       return -1;
     }
-    r = sec_handshake_server(&ch, &io, spsk, srnd);
+    if (suite)
+      r = sec_handshake_server_intl(&ch, &io, spsk, srnd, suite);
+    else
+      r = sec_handshake_server(&ch, &io, spsk, srnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -299,7 +308,7 @@ main(void)
   }
 
   total++;
-  if (run_pair(9443, sec_demo_psk(), sec_demo_psk(), 1) == 0) {
+  if (run_pair(9443, sec_demo_psk(), sec_demo_psk(), 1, 0) == 0) {
     printf("sectest: [1] PSK handshake/data/close_notify OK\n");
     pass++;
   } else {
@@ -309,7 +318,7 @@ main(void)
   for (i = 0; i < SEC_PSK_LEN; i++)
     badpsk[i] = (uchar)(sec_demo_psk()[i] ^ (i == 0 ? 0x01 : 0));
   total++;
-  if (run_pair(9444, badpsk, sec_demo_psk(), 0) == 0) {
+  if (run_pair(9444, badpsk, sec_demo_psk(), 0, 0) == 0) {
     printf("sectest: [2] wrong PSK rejected by both sides OK\n");
     pass++;
   } else {
@@ -330,6 +339,24 @@ main(void)
     pass++;
   } else {
     printf("sectest: [4] FAIL SM2 wrong-pubkey case\n");
+  }
+
+  total++;
+  if (run_pair(9447, sec_demo_psk(), sec_demo_psk(), 1,
+               SEC_SUITE_PSK_AES128_GCM_SHA256) == 0) {
+    printf("sectest: [5] PSK+AES-128-GCM/SHA256 handshake/data/close_notify OK\n");
+    pass++;
+  } else {
+    printf("sectest: [5] FAIL AES-128-GCM suite\n");
+  }
+
+  total++;
+  if (run_pair(9448, sec_demo_psk(), sec_demo_psk(), 1,
+               SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256) == 0) {
+    printf("sectest: [6] PSK+ChaCha20-Poly1305/SHA256 handshake/data/close_notify OK\n");
+    pass++;
+  } else {
+    printf("sectest: [6] FAIL ChaCha20-Poly1305 suite\n");
   }
 
   printf("sectest: %d/%d PASS\n", pass, total);

@@ -80,8 +80,8 @@ read(fd, buf, sizeof(buf));     // 内核自动解密记录返回明文
 
 ### 2.4 限制（如实说明）
 
-- 内核安全 socket **不会主动发送 close_notify**：本端 `close()` 仍走 TCP FIN，对端
-  `sock_sec_read()` 读到正常 TCP EOF 返回 0；
+- 内核安全 socket 初始版本不发送 close_notify；P26 已改为 `sock_free()` 尽力发送
+  close_notify 记录，对端 `sock_sec_read()` 返回 0；
 - 不支持 rekey/重协商；一次 `socksec` 安装后密钥固定到 socket 关闭；
 - 并发同一 socket 多线程读写未加额外同步（xv6 原生进程单线程使用；接收状态在
   `s->sec` 中按调用顺序访问）；
