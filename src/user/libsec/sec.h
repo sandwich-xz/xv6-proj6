@@ -46,6 +46,8 @@
 // 私有套件号：PSK + AES-128-GCM + SHA-256 / PSK + ChaCha20-Poly1305 + SHA-256
 #define SEC_SUITE_PSK_AES128_GCM_SHA256 0xe003
 #define SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256 0xe004
+// 私有套件号：GM/T 0003.3 SM2 双向密钥交换 + SM4-GCM + SM3
+#define SEC_SUITE_SM2_KEX_SM4_GCM_SM3 0xe005
 
 // 记录层 AEAD 选择
 #define SEC_CIPHER_SM4_GCM 0
@@ -195,6 +197,23 @@ int sm2_encrypt(const uchar pub[SEC_SM2_PUB_LEN], const uchar *msg,
                 uint *outlen);
 int sm2_decrypt(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *ct,
                 uint ctlen, uchar *msg, uint maxmsg, uint *msglen);
+// SM2 密钥交换协议（GM/T 0003.3 / GB/T 32918.3）：
+// A 发起方发送 RA=[rA]G；B 响应方返回 RB=[rB]G 和确认值 SB；
+// A 验证 SB 后返回 SA；B 验证 SA_expect==SA 后密钥协商成功。
+// 双方得到相同的 klen 字节共享密钥 key。ID 为字节串（可为空但建议使用标准默认 ID）。
+int sm2_kex_pub(const uchar rand[SEC_SM2_PRIV_LEN],
+                uchar R[SEC_SM2_PUB_LEN]);
+int sm2_kex_A(const uchar dA[SEC_SM2_PRIV_LEN],
+              const uchar rA[SEC_SM2_PRIV_LEN], const uchar pubB[SEC_SM2_PUB_LEN],
+              const uchar RB[SEC_SM2_PUB_LEN], const uchar *SB,
+              const uchar *idA, uint idAlen, const uchar *idB, uint idBlen,
+              uchar *key, uint klen, uchar SA[SEC_SM3_LEN]);
+int sm2_kex_B(const uchar dB[SEC_SM2_PRIV_LEN],
+              const uchar rB[SEC_SM2_PRIV_LEN], const uchar pubA[SEC_SM2_PUB_LEN],
+              const uchar RA[SEC_SM2_PUB_LEN],
+              const uchar *idA, uint idAlen, const uchar *idB, uint idBlen,
+              uchar *key, uint klen, uchar RB[SEC_SM2_PUB_LEN],
+              uchar SB[SEC_SM3_LEN], uchar SA_expect[SEC_SM3_LEN]);
 
 // ---------------- 记录层 ----------------
 // 每个方向独立密钥；nonce = iv(4) || seq(8, 大端)；seq 从 0 递增，严格校验。
@@ -233,6 +252,15 @@ int sec_handshake_server_sm2(struct sec_chan *c, struct sec_io *io,
                              const uchar server_static_priv[SEC_SM2_PRIV_LEN],
                              const uchar client_static_pub[SEC_SM2_PUB_LEN],
                              const uchar server_random[SEC_RANDOM_LEN]);
+// 使用 GM/T 0003.3 SM2 密钥交换协议（含密钥确认 SA/SB）的握手套件。
+int sec_handshake_client_sm2kex(struct sec_chan *c, struct sec_io *io,
+                                const uchar client_static_priv[SEC_SM2_PRIV_LEN],
+                                const uchar server_static_pub[SEC_SM2_PUB_LEN],
+                                const uchar client_random[SEC_RANDOM_LEN]);
+int sec_handshake_server_sm2kex(struct sec_chan *c, struct sec_io *io,
+                                const uchar server_static_priv[SEC_SM2_PRIV_LEN],
+                                const uchar client_static_pub[SEC_SM2_PUB_LEN],
+                                const uchar server_random[SEC_RANDOM_LEN]);
 
 // PSK + 国际算法套件（SHA-256 握手/KDF）：
 // suite = SEC_SUITE_PSK_AES128_GCM_SHA256 或 SEC_SUITE_PSK_CHACHA20_POLY1305_SHA256。

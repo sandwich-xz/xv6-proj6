@@ -326,6 +326,56 @@ test_sha256(void)
 }
 
 static void
+test_sm2_kex(void)
+{
+  uchar dA[32], dB[32], rA[32], rB[32];
+  uchar pubA[65], pubB[65], RA[65], RB[65], RBout[65];
+  uchar keyA[16], keyB[16], SA[32], SB[32], SAexp[32], SBin[32];
+  const uchar *id = (const uchar *)"1234567812345678";
+
+  memset(dA, 0x11, 32);
+  memset(dB, 0x22, 32);
+  memset(rA, 0x33, 32);
+  memset(rB, 0x44, 32);
+  check_int("SM2 KEX pubA", sm2_pub_from_priv(dA, pubA) == 0);
+  check_int("SM2 KEX pubB", sm2_pub_from_priv(dB, pubB) == 0);
+  check_int("SM2 KEX RA", sm2_kex_pub(rA, RA) == 0);
+  check_hex("SM2 KEX RA vector", RA, 65,
+            "0440fe1d2084a7eb18c6270952e3e642be6e9c74a74c41bcb1dd329179216d26c"
+            "8625b564161194d76e5a4c1e5609a0823b0cbef3af32277cba9d22e7403af1e04");
+  check_int("SM2 KEX RB", sm2_kex_pub(rB, RB) == 0);
+  check_hex("SM2 KEX RB vector", RB, 65,
+            "040bb874f3078d318da86661266a6ff9d10e44912fa8f4726255ca42547e530599"
+            "430eef03b737887576ecf8b53072b66eb15c8ccb307d192a44fd1e67d40329fe");
+
+  // B 侧先计算 RB/SB/key，并给出期望的 SA
+  check_int("SM2 KEX B",
+            sm2_kex_B(dB, rB, pubA, RA, id, 16, id, 16, keyB, 16,
+                      RBout, SB, SAexp) == 0);
+  check_hex("SM2 KEX B RB", RBout, 65, "040bb874f3078d318da86661266a6ff9d10e44912fa8f4726255ca42547e530599"
+            "430eef03b737887576ecf8b53072b66eb15c8ccb307d192a44fd1e67d40329fe");
+  check_hex("SM2 KEX B key", keyB, 16, "4352f10c30d58b2033e87f71a887bdfb");
+  check_hex("SM2 KEX SB", SB, 32,
+            "58dba68ee626ab593d399638015ef7befe1284a16e36b1faa6f9b145b4a6f061");
+  check_hex("SM2 KEX SA_expect", SAexp, 32,
+            "382d204296d4571520929056831ed56d46f939c6009cee1b9bef5804171e5346");
+
+  // A 侧验证 SB，计算 key 与 SA
+  memcpy(SBin, SB, 32);
+  check_int("SM2 KEX A",
+            sm2_kex_A(dA, rA, pubB, RB, SBin, id, 16, id, 16, keyA, 16,
+                      SA) == 0);
+  check_hex("SM2 KEX A key", keyA, 16, "4352f10c30d58b2033e87f71a887bdfb");
+  check_hex("SM2 KEX SA", SA, 32,
+            "382d204296d4571520929056831ed56d46f939c6009cee1b9bef5804171e5346");
+  check_int("SM2 KEX keys agree", memcmp(keyA, keyB, 16) == 0);
+  SBin[0] ^= 1;
+  check_int("SM2 KEX rejects bad SB",
+            sm2_kex_A(dA, rA, pubB, RB, SBin, id, 16, id, 16, keyA, 16,
+                      SA) != 0);
+}
+
+static void
 test_intl_aead(void)
 {
   uchar key[32], nonce[12], aad[64], pt[128], ct[128], tag[16], back[128];
@@ -833,7 +883,7 @@ run_session(const uchar *cpsk, const uchar *spsk, int expect_ok, int suite)
 
 static int
 run_sm2_session(const uchar *cpriv, const uchar *spub, const uchar *spriv,
-                const uchar *cpub, int expect_ok)
+                const uchar *cpub, int expect_ok, int kex)
 {
   int sv[2], pid, status;
 
@@ -852,7 +902,10 @@ run_sm2_session(const uchar *cpriv, const uchar *spub, const uchar *spriv,
     io.ctx = (void *)(long)fd;
     io.read = host_fd_read;
     io.write = host_fd_write;
-    r = sec_handshake_client_sm2(&ch, &io, cpriv, spub, crnd);
+    if (kex)
+      r = sec_handshake_client_sm2kex(&ch, &io, cpriv, spub, crnd);
+    else
+      r = sec_handshake_client_sm2(&ch, &io, cpriv, spub, crnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -884,7 +937,10 @@ run_sm2_session(const uchar *cpriv, const uchar *spub, const uchar *spriv,
     io.ctx = (void *)(long)fd;
     io.read = host_fd_read;
     io.write = host_fd_write;
-    r = sec_handshake_server_sm2(&ch, &io, spriv, cpub, srnd);
+    if (kex)
+      r = sec_handshake_server_sm2kex(&ch, &io, spriv, cpub, srnd);
+    else
+      r = sec_handshake_server_sm2(&ch, &io, spriv, cpub, srnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -943,9 +999,11 @@ test_handshake(void)
   sm2_keygen_from_seed(cseed, cpriv, cpub);
   sm2_keygen_from_seed(sseed, spriv, spub);
   check_int("SM2 handshake + data + close_notify (socketpair)",
-            run_sm2_session(cpriv, spub, spriv, cpub, 1) == 0);
+            run_sm2_session(cpriv, spub, spriv, cpub, 1, 0) == 0);
   check_int("SM2 handshake rejects wrong server pubkey",
-            run_sm2_session(cpriv, cpub, spriv, cpub, 0) == 0);
+            run_sm2_session(cpriv, cpub, spriv, cpub, 0, 0) == 0);
+  check_int("SM2-KEX handshake + data + close_notify (socketpair)",
+            run_sm2_session(cpriv, spub, spriv, cpub, 1, 1) == 0);
 }
 
 int
@@ -959,6 +1017,7 @@ main(void)
   test_hmac_hkdf();
   test_sm4();
   test_sm2();
+  test_sm2_kex();
   test_sha256();
   test_intl_aead();
   test_gcm();

@@ -700,6 +700,167 @@ sec_aead_decrypt(int cipher, const uchar *key, const uchar *nonce,
   }
 }
 
+static int
+kex_ephemeral(const uchar random[SEC_RANDOM_LEN], const char *label,
+              uint labellen, uchar r[32], uchar R[SEC_SM2_PUB_LEN])
+{
+  uchar seed[32];
+  int rv;
+
+  hmac_sm3(random, SEC_RANDOM_LEN, (const uchar *)label, labellen, seed);
+  rv = sm2_keygen_from_seed(seed, r, R);
+  sec_zero(seed, sizeof(seed));
+  return rv;
+}
+
+// ---------------- GM/T 0003.3 SM2 密钥交换握手套件（0xe005） ----------------
+//
+// CH(103): version suite client_random RA(65)
+// SH(135): version suite server_random RB(65) SB(32)
+// CF(35):  SA(32)
+// 双方静态 SM2 密钥对上运行 SM2 密钥交换协议（ID 为默认 1234567812345678），
+// 以 KEX 得到的 32 字节共享密钥再经 HKDF-SM3 派生 SM4-GCM 记录层密钥。
+int
+sec_handshake_client_sm2kex(struct sec_chan *c, struct sec_io *io,
+                            const uchar client_static_priv[SEC_SM2_PRIV_LEN],
+                            const uchar server_static_pub[SEC_SM2_PUB_LEN],
+                            const uchar client_random[SEC_RANDOM_LEN])
+{
+  static const uchar id[16] = { '1','2','3','4','5','6','7','8',
+                                '1','2','3','4','5','6','7','8' };
+  static uchar ch[103], sh[135], trans[238], okm[OKM_LEN], ths[SEC_SM3_LEN];
+  static uchar rA[32], RA[SEC_SM2_PUB_LEN], SA[SEC_SM3_LEN], kexkey[32];
+  uchar cf[35];
+  struct sm3_ctx sc;
+  uint msglen;
+  int r;
+
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 ||
+      client_static_priv == 0 || server_static_pub == 0 ||
+      client_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  if (kex_ephemeral(client_random, "xv6-sm2-kex-ra", 14, rA, RA) != 0)
+    return SEC_ERR_AUTH;
+  ch[0] = SEC_HS_CLIENT_HELLO;
+  sec_put_be16(ch + 1, 100);
+  ch[3] = SEC_PROTO_VERSION;
+  sec_put_be16(ch + 4, SEC_SUITE_SM2_KEX_SM4_GCM_SM3);
+  sec_copy(ch + 6, client_random, SEC_RANDOM_LEN);
+  sec_copy(ch + 38, RA, SEC_SM2_PUB_LEN);
+  r = io_write_all(io, ch, sizeof(ch));
+  if (r != SEC_OK)
+    return r;
+
+  r = hs_recv(io, sh, sizeof(sh), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(sh) || sh[0] != SEC_HS_SERVER_HELLO ||
+      sh[3] != SEC_PROTO_VERSION ||
+      sec_get_be16(sh + 4) != SEC_SUITE_SM2_KEX_SM4_GCM_SM3)
+    return SEC_ERR_FORMAT;
+  if (sm2_kex_A(client_static_priv, rA, server_static_pub, sh + 38, sh + 103,
+                id, 16, id, 16, kexkey, 32, SA) != 0)
+    return SEC_ERR_AUTH;
+
+  cf[0] = SEC_HS_CLIENT_FINISHED;
+  sec_put_be16(cf + 1, 32);
+  sec_copy(cf + 3, SA, SEC_SM3_LEN);
+  r = io_write_all(io, cf, sizeof(cf));
+  if (r != SEC_OK)
+    return r;
+
+  sec_copy(trans, ch, sizeof(ch));
+  sec_copy(trans + sizeof(ch), sh, sizeof(sh));
+  sm3_init(&sc);
+  sm3_update(&sc, trans, sizeof(trans));
+  sm3_final(&sc, ths);
+  derive_okm_ikm(kexkey, 32, client_random, sh + 6, ths, "xv6-sec-v5", okm);
+  install_keys(c, okm, 1);
+
+  sec_zero(rA, sizeof(rA));
+  sec_zero(kexkey, sizeof(kexkey));
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(trans, sizeof(trans));
+  sec_zero(cf, sizeof(cf));
+  return SEC_OK;
+}
+
+int
+sec_handshake_server_sm2kex(struct sec_chan *c, struct sec_io *io,
+                            const uchar server_static_priv[SEC_SM2_PRIV_LEN],
+                            const uchar client_static_pub[SEC_SM2_PUB_LEN],
+                            const uchar server_random[SEC_RANDOM_LEN])
+{
+  static const uchar id[16] = { '1','2','3','4','5','6','7','8',
+                                '1','2','3','4','5','6','7','8' };
+  static uchar ch[103], sh[135], trans[238], okm[OKM_LEN], ths[SEC_SM3_LEN];
+  static uchar rB[32], RB[SEC_SM2_PUB_LEN], SB[SEC_SM3_LEN];
+  static uchar SAexp[SEC_SM3_LEN], kexkey[32];
+  uchar cf[35];
+  struct sm3_ctx sc;
+  uint msglen;
+  int r;
+
+  if (c == 0 || io == 0 || io->read == 0 || io->write == 0 ||
+      server_static_priv == 0 || client_static_pub == 0 ||
+      server_random == 0)
+    return SEC_ERR_FORMAT;
+  sec_zero(c, sizeof(*c));
+
+  r = hs_recv(io, ch, sizeof(ch), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(ch) || ch[0] != SEC_HS_CLIENT_HELLO ||
+      ch[3] != SEC_PROTO_VERSION ||
+      sec_get_be16(ch + 4) != SEC_SUITE_SM2_KEX_SM4_GCM_SM3)
+    return SEC_ERR_FORMAT;
+
+  if (kex_ephemeral(server_random, "xv6-sm2-kex-rb", 14, rB, RB) != 0)
+    return SEC_ERR_AUTH;
+  if (sm2_kex_B(server_static_priv, rB, client_static_pub, ch + 38, id, 16,
+                id, 16, kexkey, 32, RB, SB, SAexp) != 0)
+    return SEC_ERR_AUTH;
+
+  sh[0] = SEC_HS_SERVER_HELLO;
+  sec_put_be16(sh + 1, 132);
+  sh[3] = SEC_PROTO_VERSION;
+  sec_put_be16(sh + 4, SEC_SUITE_SM2_KEX_SM4_GCM_SM3);
+  sec_copy(sh + 6, server_random, SEC_RANDOM_LEN);
+  sec_copy(sh + 38, RB, SEC_SM2_PUB_LEN);
+  sec_copy(sh + 103, SB, SEC_SM3_LEN);
+  r = io_write_all(io, sh, sizeof(sh));
+  if (r != SEC_OK)
+    return r;
+
+  r = hs_recv(io, cf, sizeof(cf), &msglen);
+  if (r != SEC_OK)
+    return r;
+  if (msglen != sizeof(cf) || cf[0] != SEC_HS_CLIENT_FINISHED ||
+      sec_diff(cf + 3, SAexp, SEC_SM3_LEN) != 0)
+    return SEC_ERR_AUTH;
+
+  sec_copy(trans, ch, sizeof(ch));
+  sec_copy(trans + sizeof(ch), sh, sizeof(sh));
+  sm3_init(&sc);
+  sm3_update(&sc, trans, sizeof(trans));
+  sm3_final(&sc, ths);
+  derive_okm_ikm(kexkey, 32, ch + 6, server_random, ths, "xv6-sec-v5", okm);
+  install_keys(c, okm, 0);
+
+  sec_zero(rB, sizeof(rB));
+  sec_zero(kexkey, sizeof(kexkey));
+  sec_zero(okm, sizeof(okm));
+  sec_zero(ths, sizeof(ths));
+  sec_zero(trans, sizeof(trans));
+  sec_zero(SAexp, sizeof(SAexp));
+  sec_zero(SB, sizeof(SB));
+  sec_zero(cf, sizeof(cf));
+  return SEC_OK;
+}
+
 int
 sec_record_seal(struct sec_record_ctx *r, uchar type, const uchar *pt,
                 uint ptlen, uchar *out, uint *outlen)

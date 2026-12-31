@@ -968,3 +968,282 @@ sm2_decrypt(const uchar priv[SEC_SM2_PRIV_LEN], const uchar *ct, uint ctlen,
   sec_zero(z, sizeof(z));
   return 0;
 }
+
+// ---------------- SM2 密钥交换协议（GM/T 0003.3 / GB/T 32918.3） ----------------
+
+static void
+sm2_calc_za(const uchar *id, uint idlen, const uchar pub[SEC_SM2_PUB_LEN],
+            uchar za[SEC_SM3_LEN])
+{
+  uchar entl[2];
+  struct sm3_ctx sc;
+  uint bits = idlen * 8;
+
+  sm2_init();
+  entl[0] = (uchar)(bits >> 8);
+  entl[1] = (uchar)bits;
+  sm3_init(&sc);
+  sm3_update(&sc, entl, 2);
+  if (idlen > 0)
+    sm3_update(&sc, id, idlen);
+  sm3_update(&sc, SM2C.a_be, 32);
+  sm3_update(&sc, SM2C.b_be, 32);
+  sm3_update(&sc, SM2C.gx_be, 32);
+  sm3_update(&sc, SM2C.gy_be, 32);
+  sm3_update(&sc, pub + 1, 32);
+  sm3_update(&sc, pub + 33, 32);
+  sm3_final(&sc, za);
+}
+
+// xbar = 2^w + (x & (2^w - 1)), w = 127；大端 32 字节表示。
+static void
+sm2_xbar(const uchar x[32], uchar xb[32])
+{
+  sec_zero(xb, 32);
+  xb[16] = (uchar)((x[16] & 0x7f) | 0x80);
+  sec_copy(xb + 17, x + 17, 15);
+}
+
+int
+sm2_kex_pub(const uchar rand[SEC_SM2_PRIV_LEN],
+            uchar R[SEC_SM2_PUB_LEN])
+{
+  return sm2_pub_from_priv(rand, R);
+}
+
+int
+sm2_kex_A(const uchar dA[SEC_SM2_PRIV_LEN],
+          const uchar rA[SEC_SM2_PRIV_LEN], const uchar pubB[SEC_SM2_PUB_LEN],
+          const uchar RB[SEC_SM2_PUB_LEN], const uchar *SB,
+          const uchar *idA, uint idAlen, const uchar *idB, uint idBlen,
+          uchar *key, uint klen, uchar SA[SEC_SM3_LEN])
+{
+  // 用户栈只有 4KB，标量乘/点运算本身还要占用栈帧，这些工作变量放静态区。
+  static uchar pubA[SEC_SM2_PUB_LEN], ZA[SEC_SM3_LEN], ZB[SEC_SM3_LEN];
+  static uchar x1b[32], y1b[32], x2b[32], y2b[32], xUb[32], yUb[32];
+  static uchar xbar1[32], xbar2[32], z[128], inner[SEC_SM3_LEN];
+  static uchar sbexp[SEC_SM3_LEN], prefix;
+  static struct sm2_apt pb, rb, sumaff, uaff;
+  static struct sm2_jpt jp, pbj, sumj;
+  static bn d, r, t, xbar_bn, nx, ny;
+  struct sm3_ctx sc;
+  int rv = -1;
+
+  sm2_init();
+  if (dA == 0 || rA == 0 || pubB == 0 || RB == 0 || key == 0 ||
+      klen == 0 || klen > 64 || SA == 0)
+    return -1;
+  if (sm2_pub_from_priv(dA, pubA) != 0)
+    return -1;
+  if (decode_pub(&pb, pubB) != 0 || decode_pub(&rb, RB) != 0)
+    return -1;
+  bn_from_be(&d, dA);
+  bn_from_be(&r, rA);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0 ||
+      bn_is_zero(&r) || bn_cmp(&r, &SM2C.n.m) >= 0)
+    return -1;
+
+  // RA = rA*G，提取 x1,y1（RA 字节串由发起方另行发送，这里只需其坐标）
+  scalar_mul(&jp, &r, &SM2C.gx_mont, &SM2C.gy_mont);
+  if (jpt_to_affine(&sumaff, &jp) != 0)
+    return -1;
+  from_mont(&nx, &sumaff.x, &SM2C.p);
+  from_mont(&ny, &sumaff.y, &SM2C.p);
+  bn_to_be(x1b, &nx);
+  bn_to_be(y1b, &ny);
+
+  // x2,y2 from RB
+  from_mont(&nx, &rb.x, &SM2C.p);
+  from_mont(&ny, &rb.y, &SM2C.p);
+  bn_to_be(x2b, &nx);
+  bn_to_be(y2b, &ny);
+  sm2_xbar(x1b, xbar1);
+  sm2_xbar(x2b, xbar2);
+
+  // tA = (dA + x1bar*rA) mod n
+  bn_from_be(&xbar_bn, xbar1);
+  mod_mul_normal(&t, &xbar_bn, &r, &SM2C.n);
+  mod_add(&t, &t, &d, &SM2C.n);
+  if (bn_is_zero(&t))
+    return -1;
+
+  // U = [tA](PB + [x2bar]RB)
+  bn_from_be(&xbar_bn, xbar2);
+  scalar_mul(&jp, &xbar_bn, &rb.x, &rb.y);
+  pbj.x = pb.x;
+  pbj.y = pb.y;
+  pbj.z = SM2C.one_mont;
+  jadd(&sumj, &pbj, &jp);
+  if (jpt_to_affine(&sumaff, &sumj) != 0)
+    return -1;
+  scalar_mul(&jp, &t, &sumaff.x, &sumaff.y);
+  if (jpt_to_affine(&uaff, &jp) != 0)
+    return -1;
+  from_mont(&nx, &uaff.x, &SM2C.p);
+  from_mont(&ny, &uaff.y, &SM2C.p);
+  bn_to_be(xUb, &nx);
+  bn_to_be(yUb, &ny);
+
+  sm2_calc_za(idA, idAlen, pubA, ZA);
+  sm2_calc_za(idB, idBlen, pubB, ZB);
+  sec_copy(z, xUb, 32);
+  sec_copy(z + 32, yUb, 32);
+  sec_copy(z + 64, ZA, 32);
+  sec_copy(z + 96, ZB, 32);
+  if (sm2_kdf(z, sizeof(z), key, klen) != 0)
+    goto out;
+
+  sm3_init(&sc);
+  sm3_update(&sc, xUb, 32);
+  sm3_update(&sc, ZA, 32);
+  sm3_update(&sc, ZB, 32);
+  sm3_update(&sc, x1b, 32);
+  sm3_update(&sc, y1b, 32);
+  sm3_update(&sc, x2b, 32);
+  sm3_update(&sc, y2b, 32);
+  sm3_final(&sc, inner);
+
+  prefix = 0x02;
+  sm3_init(&sc);
+  sm3_update(&sc, &prefix, 1);
+  sm3_update(&sc, yUb, 32);
+  sm3_update(&sc, inner, 32);
+  sm3_final(&sc, sbexp);
+  if (SB != 0 && sec_diff(sbexp, SB, 32) != 0)
+    goto out;
+
+  prefix = 0x03;
+  sm3_init(&sc);
+  sm3_update(&sc, &prefix, 1);
+  sm3_update(&sc, yUb, 32);
+  sm3_update(&sc, inner, 32);
+  sm3_final(&sc, SA);
+  rv = 0;
+out:
+  if (rv != 0 && key != 0)
+    sec_zero(key, klen);
+  sec_zero(z, sizeof(z));
+  sec_zero(ZA, sizeof(ZA));
+  sec_zero(ZB, sizeof(ZB));
+  sec_zero(inner, sizeof(inner));
+  sec_zero(sbexp, sizeof(sbexp));
+  return rv;
+}
+
+int
+sm2_kex_B(const uchar dB[SEC_SM2_PRIV_LEN],
+          const uchar rB[SEC_SM2_PRIV_LEN], const uchar pubA[SEC_SM2_PUB_LEN],
+          const uchar RA[SEC_SM2_PUB_LEN],
+          const uchar *idA, uint idAlen, const uchar *idB, uint idBlen,
+          uchar *key, uint klen, uchar RB[SEC_SM2_PUB_LEN],
+          uchar SB[SEC_SM3_LEN], uchar SA_expect[SEC_SM3_LEN])
+{
+  static uchar pubB[SEC_SM2_PUB_LEN], ZA[SEC_SM3_LEN], ZB[SEC_SM3_LEN];
+  static uchar x1b[32], y1b[32], x2b[32], y2b[32], xVb[32], yVb[32];
+  static uchar xbar1[32], xbar2[32], z[128], inner[SEC_SM3_LEN], prefix;
+  static struct sm2_apt pa, ra, sumaff, vaff;
+  static struct sm2_jpt jp, paj, sumj;
+  static bn d, r, t, xbar_bn, nx, ny;
+  struct sm3_ctx sc;
+  int rv = -1;
+
+  sm2_init();
+  if (dB == 0 || rB == 0 || pubA == 0 || RA == 0 || key == 0 ||
+      klen == 0 || klen > 64 || RB == 0 || SB == 0 || SA_expect == 0)
+    return -1;
+  if (sm2_pub_from_priv(dB, pubB) != 0)
+    return -1;
+  if (decode_pub(&pa, pubA) != 0 || decode_pub(&ra, RA) != 0)
+    return -1;
+  bn_from_be(&d, dB);
+  bn_from_be(&r, rB);
+  if (bn_is_zero(&d) || bn_cmp(&d, &SM2C.n.m) >= 0 ||
+      bn_is_zero(&r) || bn_cmp(&r, &SM2C.n.m) >= 0)
+    return -1;
+
+  // RB = rB*G
+  scalar_mul(&jp, &r, &SM2C.gx_mont, &SM2C.gy_mont);
+  if (jpt_to_affine(&sumaff, &jp) != 0)
+    return -1;
+  from_mont(&nx, &sumaff.x, &SM2C.p);
+  from_mont(&ny, &sumaff.y, &SM2C.p);
+  bn_to_be(x2b, &nx);
+  bn_to_be(y2b, &ny);
+  RB[0] = 0x04;
+  sec_copy(RB + 1, x2b, 32);
+  sec_copy(RB + 33, y2b, 32);
+
+  // x1,y1 from RA
+  from_mont(&nx, &ra.x, &SM2C.p);
+  from_mont(&ny, &ra.y, &SM2C.p);
+  bn_to_be(x1b, &nx);
+  bn_to_be(y1b, &ny);
+  sm2_xbar(x1b, xbar1);
+  sm2_xbar(x2b, xbar2);
+
+  // tB = (dB + x2bar*rB) mod n
+  bn_from_be(&xbar_bn, xbar2);
+  mod_mul_normal(&t, &xbar_bn, &r, &SM2C.n);
+  mod_add(&t, &t, &d, &SM2C.n);
+  if (bn_is_zero(&t))
+    return -1;
+
+  // V = [tB](PA + [x1bar]RA)
+  bn_from_be(&xbar_bn, xbar1);
+  scalar_mul(&jp, &xbar_bn, &ra.x, &ra.y);
+  paj.x = pa.x;
+  paj.y = pa.y;
+  paj.z = SM2C.one_mont;
+  jadd(&sumj, &paj, &jp);
+  if (jpt_to_affine(&sumaff, &sumj) != 0)
+    return -1;
+  scalar_mul(&jp, &t, &sumaff.x, &sumaff.y);
+  if (jpt_to_affine(&vaff, &jp) != 0)
+    return -1;
+  from_mont(&nx, &vaff.x, &SM2C.p);
+  from_mont(&ny, &vaff.y, &SM2C.p);
+  bn_to_be(xVb, &nx);
+  bn_to_be(yVb, &ny);
+
+  sm2_calc_za(idA, idAlen, pubA, ZA);
+  sm2_calc_za(idB, idBlen, pubB, ZB);
+  sec_copy(z, xVb, 32);
+  sec_copy(z + 32, yVb, 32);
+  sec_copy(z + 64, ZA, 32);
+  sec_copy(z + 96, ZB, 32);
+  if (sm2_kdf(z, sizeof(z), key, klen) != 0)
+    goto out;
+
+  sm3_init(&sc);
+  sm3_update(&sc, xVb, 32);
+  sm3_update(&sc, ZA, 32);
+  sm3_update(&sc, ZB, 32);
+  sm3_update(&sc, x1b, 32);
+  sm3_update(&sc, y1b, 32);
+  sm3_update(&sc, x2b, 32);
+  sm3_update(&sc, y2b, 32);
+  sm3_final(&sc, inner);
+
+  prefix = 0x02;
+  sm3_init(&sc);
+  sm3_update(&sc, &prefix, 1);
+  sm3_update(&sc, yVb, 32);
+  sm3_update(&sc, inner, 32);
+  sm3_final(&sc, SB);
+
+  prefix = 0x03;
+  sm3_init(&sc);
+  sm3_update(&sc, &prefix, 1);
+  sm3_update(&sc, yVb, 32);
+  sm3_update(&sc, inner, 32);
+  sm3_final(&sc, SA_expect);
+  rv = 0;
+out:
+  if (rv != 0 && key != 0)
+    sec_zero(key, klen);
+  sec_zero(z, sizeof(z));
+  sec_zero(ZA, sizeof(ZA));
+  sec_zero(ZB, sizeof(ZB));
+  sec_zero(inner, sizeof(inner));
+  return rv;
+}

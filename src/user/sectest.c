@@ -8,6 +8,7 @@
 //   [4] SM2 错服务端公钥：客户端验签失败，双方握手拒绝
 //   [5] PSK + AES-128-GCM + SHA-256 套件
 //   [6] PSK + ChaCha20-Poly1305 + SHA-256 套件
+//   [7] GM/T 0003.3 SM2 双向密钥交换（SM2-KEX）套件
 #include "kernel/types.h"
 #include "kernel/stat.h"
 #include "user/user.h"
@@ -160,7 +161,7 @@ run_pair(ushort port, const uchar *cpsk, const uchar *spsk, int expect_ok,
 }
 
 static int
-run_pair_sm2(ushort port, int expect_ok, int wrong_server_pub)
+run_pair_sm2(ushort port, int expect_ok, int wrong_server_pub, int use_kex)
 {
   int ls, fd, pid, status;
   uchar crnd[SEC_RANDOM_LEN], srnd[SEC_RANDOM_LEN];
@@ -196,7 +197,10 @@ run_pair_sm2(ushort port, int expect_ok, int wrong_server_pub)
     sec_demo_sm2_identity(0, c_priv, c_pub);
     sec_demo_sm2_identity(1, s_priv, s_pub);
     peer = wrong_server_pub ? c_pub : s_pub;
-    r = sec_handshake_client_sm2(&ch, &io, c_priv, peer, crnd);
+    if (use_kex)
+      r = sec_handshake_client_sm2kex(&ch, &io, c_priv, peer, crnd);
+    else
+      r = sec_handshake_client_sm2(&ch, &io, c_priv, peer, crnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(c);
@@ -241,7 +245,10 @@ run_pair_sm2(ushort port, int expect_ok, int wrong_server_pub)
     }
     sec_demo_sm2_identity(1, s_priv, s_pub);
     sec_demo_sm2_identity(0, c_priv, c_pub);
-    r = sec_handshake_server_sm2(&ch, &io, s_priv, c_pub, srnd);
+    if (use_kex)
+      r = sec_handshake_server_sm2kex(&ch, &io, s_priv, c_pub, srnd);
+    else
+      r = sec_handshake_server_sm2(&ch, &io, s_priv, c_pub, srnd);
     if (!expect_ok) {
       sec_destroy(&ch);
       close(fd);
@@ -326,7 +333,7 @@ main(void)
   }
 
   total++;
-  if (run_pair_sm2(9445, 1, 0) == 0) {
+  if (run_pair_sm2(9445, 1, 0, 0) == 0) {
     printf("sectest: [3] SM2-ECDHE handshake/data/close_notify OK\n");
     pass++;
   } else {
@@ -334,7 +341,7 @@ main(void)
   }
 
   total++;
-  if (run_pair_sm2(9446, 0, 1) == 0) {
+  if (run_pair_sm2(9446, 0, 1, 0) == 0) {
     printf("sectest: [4] SM2 wrong server pubkey rejected OK\n");
     pass++;
   } else {
@@ -357,6 +364,14 @@ main(void)
     pass++;
   } else {
     printf("sectest: [6] FAIL ChaCha20-Poly1305 suite\n");
+  }
+
+  total++;
+  if (run_pair_sm2(9449, 1, 0, 1) == 0) {
+    printf("sectest: [7] SM2-KEX handshake/data/close_notify OK\n");
+    pass++;
+  } else {
+    printf("sectest: [7] FAIL SM2-KEX suite\n");
   }
 
   printf("sectest: %d/%d PASS\n", pass, total);
