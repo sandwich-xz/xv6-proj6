@@ -93,6 +93,7 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | 密码学补全（P26） | SM2 公钥加密/解密（C1\|\|C3\|\|C2，gmssl 交叉验证）；SHA-256/HMAC/HKDF、AES-128-GCM、ChaCha20-Poly1305 与两套 PSK 国际套件；内核 socksec close_notify；宿主机 **112/112**、双架构 `sectest` **7/7**、`ksectest` **2/2**；官方裁剪盘 22/22 success |
 | 内核多套件（P27） | 内核 `socksec` 扩展到 AES-128-GCM 与 ChaCha20-Poly1305（76 字节参数含 cipher；兼容旧 40 字节 SM4 参数）；内核 close_notify 同步支持三种 AEAD；双架构 `ksectest` **4/4 PASS**；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 | 硬件熵源（P28） | 可选 `virtio-rng` 启动期 32 字节硬件随机数混入 DRBG 种子（RISC-V MMIO v1/v2 + LoongArch PCI modern）；无设备时静默回退原计时种子。QEMU 追加 `-device virtio-rng-device,bus=virtio-mmio-bus.2` 或 `-device virtio-rng-pci,disable-legacy=on` 即可验证；无设备官方裁剪盘回归 22/22 success |
+| SM2 常时间化（P29） | 标量乘改 double-and-add-always；点加/倍点、模加减用掩码选择去除秘密相关分支；宿主机 112/112、双架构 sectest 7/7、ksectest 4/4 均通过；非形式化验证，仍有非法参数/罕见拒绝分支 |
 | 内核随机数（P22） | `/dev/urandom` 与 Linux `getrandom` 改走 ChaCha20 DRBG，TCP ISS 用 `rng_u32()`；QEMU 无 virtio-rng，当前为演示级熵源 |
 | 传输层 P23/P24 修复 | FIN/EOF/accept-state/SIGCHLD、TCB 回收与二次 bind、帧长 1458→1472、冷 ARP 待发、LoongArch 构建解耦；P24 新增 IPv4 分片/重组，UDP 载荷上限提升至 **4068 B**（>4068 仍不支持）。`nettest2` 双架构 4/4（1472/4000/4068B）；宿主机 UDP 1458/1459/1472/2000/4068 回显 5/5；官方裁剪盘 iperf+netperf 双架构 22/22 success |
 
@@ -136,6 +137,7 @@ make ARCH=loongarch TOOLPREFIX=loongarch64-linux-gnu- kernel/kernel fs.img
 | `docs/proj6/P26-SM2加密与国际算法套件.md` | 2026-12-31 P26：SM2 公钥加密/解密（C1\|\|C3\|\|C2）、SHA-256/AES-128-GCM/ChaCha20-Poly1305、PSK 国际算法套件、内核 socksec close_notify、strip 解决 xv6fs 单文件上限；证据 `p26-*` |
 | `docs/proj6/P27-内核socksec多套件支持.md` | 2026-12-31 P27：内核 socksec 支持 SM4-GCM/AES-128-GCM/ChaCha20-Poly1305 三种 AEAD（76 字节参数）、ksectest 4 项；证据 `p27-*` |
 | `docs/proj6/P28-virtio-rng启动熵源.md` | 2026-12-31 P28：可选 virtio-rng 启动期硬件熵（RISC-V MMIO v1/v2 + LoongArch PCI），无设备回退计时种子；证据 `p28-*` |
+| `docs/proj6/P29-SM2常时间化改进.md` | 2026-12-31 P29：SM2 标量乘 double-and-add-always、点运算/模加减掩码选择、无秘密位分支；证据 `p29-*` |
 | `docs/proj6/AI接手-剩余问题与复现指南.md` | 2026-12-21 **AI 接手入口**：当前状态、H1–H7 未完成问题、QEMU 复现命令、临时盘与证据索引 |
 | `NEXT-TASKS.md` | 仓库根快速入口，指向详细 AI 接手文档与优先事项 |
 | `docs/proj6/第三方来源与AI使用说明.md` | 基线/参考资料、AI 工具名称/版本/用途/使用方式声明与章程合规（比例栏待队伍按实际填写） |

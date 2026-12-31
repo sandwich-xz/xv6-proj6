@@ -136,6 +136,44 @@ bn_sub_raw(bn *r, const bn *a, const bn *b)
   return (uint32)borrow;
 }
 
+// 常时间辅助：mask 全 1 表示条件成立
+static uint32
+ct_mask_zero32(uint32 x)
+{
+  return (uint32)(((x | (0U - x)) >> 31) - 1U);
+}
+
+static uint32
+bn_ct_zero_mask(const bn *a)
+{
+  uint32 d = 0;
+  int i;
+
+  for (i = 0; i < 8; i++)
+    d |= a->w[i];
+  return ct_mask_zero32(d);
+}
+
+static uint32
+bn_ct_eq_mask(const bn *a, const bn *b)
+{
+  uint32 d = 0;
+  int i;
+
+  for (i = 0; i < 8; i++)
+    d |= a->w[i] ^ b->w[i];
+  return ct_mask_zero32(d);
+}
+
+static void
+bn_select(bn *r, const bn *a, const bn *b, uint32 mask)
+{
+  int i;
+
+  for (i = 0; i < 8; i++)
+    r->w[i] = (a->w[i] & mask) | (b->w[i] & ~mask);
+}
+
 static void
 bn_add_small(bn *r, uint32 v)
 {
@@ -143,11 +181,9 @@ bn_add_small(bn *r, uint32 v)
   int i;
 
   r->w[0] = (uint32)c;
-  c >>= 32;
-  for (i = 1; i < 8 && c; i++) {
-    c += r->w[i];
+  for (i = 1; i < 8; i++) {
+    c = (c >> 32) + r->w[i];
     r->w[i] = (uint32)c;
-    c >>= 32;
   }
 }
 
@@ -197,25 +233,25 @@ parse_hex_bn(bn *r, const char *hex)
 static void
 mod_add(bn *r, const bn *a, const bn *b, const struct bn_mod *m)
 {
-  bn s;
-  uint32 carry;
+  bn s, d;
+  uint32 carry, borrow, cond;
 
   carry = bn_add_raw(&s, a, b);
-  if (carry || bn_cmp(&s, &m->m) >= 0)
-    bn_sub_raw(&s, &s, &m->m);
-  *r = s;
+  borrow = bn_sub_raw(&d, &s, &m->m);
+  cond = (~ct_mask_zero32(carry)) | ct_mask_zero32(borrow);
+  bn_select(r, &d, &s, cond);
 }
 
 static void
 mod_sub(bn *r, const bn *a, const bn *b, const struct bn_mod *m)
 {
-  bn d;
-  uint32 borrow;
+  bn d, sum;
+  uint32 borrow, mask;
 
   borrow = bn_sub_raw(&d, a, b);
-  if (borrow)
-    bn_add_raw(&d, &d, &m->m);
-  *r = d;
+  bn_add_raw(&sum, &d, &m->m);
+  mask = ~ct_mask_zero32(borrow);
+  bn_select(r, &sum, &d, mask);
 }
 
 // Montgomery 乘法：r = a * b * R^{-1} mod m，R = 2^256（8 个 32 位 limb）。
@@ -394,12 +430,8 @@ jdbl(struct sm2_jpt *r, const struct sm2_jpt *a)
 {
   bn yy, yyyy, zz, zzzz, s, m, t, x3, y3, z3, tmp;
 
-  if (bn_is_zero(&a->z) || bn_is_zero(&a->y)) {
-    bn_zero(&r->x);
-    bn_zero(&r->y);
-    bn_zero(&r->z);
-    return;
-  }
+  // 不做分支：无穷远点 (0,0,0) 代入公式自然得到 (0,0,0)；
+  // y=0 的 2 阶点在 a=-3 公式下也会得到 Z3=0 的无穷远点。
   f_mul(&yy, &a->y, &a->y);       // Y^2
   f_mul(&yyyy, &yy, &yy);         // Y^4
   f_mul(&zz, &a->z, &a->z);       // Z^2
@@ -428,18 +460,21 @@ jdbl(struct sm2_jpt *r, const struct sm2_jpt *a)
 }
 
 static void
+jpt_select(struct sm2_jpt *r, const struct sm2_jpt *a, const struct sm2_jpt *b,
+           uint32 mask)
+{
+  bn_select(&r->x, &a->x, &b->x, mask);
+  bn_select(&r->y, &a->y, &b->y, mask);
+  bn_select(&r->z, &a->z, &b->z, mask);
+}
+
+static void
 jadd(struct sm2_jpt *r, const struct sm2_jpt *p, const struct sm2_jpt *q)
 {
   bn z1z1, z2z2, u1, u2, s1, s2, h, hh, hhh, rr, v, x3, y3, z3, t;
+  struct sm2_jpt addres, dblres, tmp;
+  uint32 pinf, qinf, same;
 
-  if (bn_is_zero(&p->z)) {
-    *r = *q;
-    return;
-  }
-  if (bn_is_zero(&q->z)) {
-    *r = *p;
-    return;
-  }
   f_mul(&z1z1, &p->z, &p->z);
   f_mul(&z2z2, &q->z, &q->z);
   f_mul(&u1, &p->x, &z2z2);
@@ -448,16 +483,8 @@ jadd(struct sm2_jpt *r, const struct sm2_jpt *p, const struct sm2_jpt *q)
   f_mul(&s1, &p->y, &t);
   f_mul(&t, &p->z, &z1z1);
   f_mul(&s2, &q->y, &t);
-  if (bn_cmp(&u1, &u2) == 0) {
-    if (bn_cmp(&s1, &s2) == 0) {
-      jdbl(r, p);
-    } else {
-      bn_zero(&r->x);
-      bn_zero(&r->y);
-      bn_zero(&r->z);
-    }
-    return;
-  }
+  // 在 s1 被改写前计算“同一点”掩码；所有分支最终都用掩码选择代替。
+  same = bn_ct_eq_mask(&u1, &u2) & bn_ct_eq_mask(&s1, &s2);
   f_sub(&h, &u2, &u1);
   f_sub(&rr, &s2, &s1);
   f_mul(&hh, &h, &h);
@@ -473,16 +500,24 @@ jadd(struct sm2_jpt *r, const struct sm2_jpt *p, const struct sm2_jpt *q)
   f_sub(&y3, &t, &s1);              // Y3 = R(V - X3) - S1 H^3
   f_mul(&t, &p->z, &q->z);
   f_mul(&z3, &h, &t);               // Z3 = H Z1 Z2
-  r->x = x3;
-  r->y = y3;
-  r->z = z3;
+  addres.x = x3;
+  addres.y = y3;
+  addres.z = z3;
+
+  jdbl(&dblres, p);
+  pinf = bn_ct_zero_mask(&p->z);
+  qinf = bn_ct_zero_mask(&q->z);
+  jpt_select(&tmp, &dblres, &addres, same);
+  jpt_select(&tmp, q, &tmp, pinf);
+  jpt_select(r, p, &tmp, qinf);
 }
 
 // 标量乘：out = k * (px, py)，坐标均为 Montgomery 表示；仿射点的 Z=1。
 static void
 scalar_mul(struct sm2_jpt *out, const bn *k, const bn *px, const bn *py)
 {
-  struct sm2_jpt base, res;
+  struct sm2_jpt base, res, sum;
+  uint32 bit, mask;
   int i;
 
   base.x = *px;
@@ -492,10 +527,12 @@ scalar_mul(struct sm2_jpt *out, const bn *k, const bn *px, const bn *py)
   bn_zero(&res.y);
   bn_zero(&res.z);
   for (i = 255; i >= 0; i--) {
-    if (!bn_is_zero(&res.z))
-      jdbl(&res, &res);
-    if ((k->w[i / 32] >> (i % 32)) & 1)
-      jadd(&res, &res, &base);
+    // double-and-add-always：每轮都执行倍点与点加，再用掩码按标量位选择。
+    jdbl(&res, &res);
+    jadd(&sum, &res, &base);
+    bit = (k->w[i / 32] >> (i % 32)) & 1U;
+    mask = 0U - bit;
+    jpt_select(&res, &sum, &res, mask);
   }
   *out = res;
 }
